@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% import "macros/_ui.html" as ui %}
+{% block title %}{{ acao }} Obra{% endblock %}
+{% block topbar_title %}{{ acao }} Obra{% endblock %}
+{% block content %}
+<div class="ph">
+  <h1><i class="fa fa-hard-hat me-2"></i>{{ acao }} Obra</h1>
+  <p>Cadastro e acompanhamento de projeto</p>
+</div>
+<div class="form-card">
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="row g-3">
+      <div class="col-md-8">
+        <label class="form-label">Nome da Obra *</label>
+        <input type="text" name="nome" class="form-control" placeholder="Ex: Residência João Silva"
+               value="{{ item.nome if item else '' }}" required>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Status</label>
+        <select name="status" class="form-select">
+          {% for s in ['Orçamento','Em Andamento','Concluída','Cancelada'] %}
+          <option {{ 'selected' if item and item.status == s else '' }}>{{ s }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label">Cliente cadastrado</label>
+        <select name="cliente_id" id="sel-cliente" class="form-select">
+          <option value="">— avulso —</option>
+          {% for c in clientes %}
+          <option value="{{ c.id }}" data-nome="{{ c.nome }}"
+                  {{ 'selected' if item and item.cliente_id == c.id }}>{{ c.nome }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label">Cliente (nome) *</label>
+        <input type="text" name="cliente" id="txt-cliente" class="form-control" placeholder="Nome do cliente"
+               value="{{ item.cliente if item else '' }}" required>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">Valor (R$)</label>
+        <input type="number" name="valor" class="form-control" step="0.01" min="0"
+               value="{{ item.valor if item else '' }}">
+      </div>
+      <div class="col-12">
+        <label class="form-label">Endereço</label>
+        <input type="text" name="endereco" class="form-control" placeholder="Rua, número, bairro, cidade"
+               value="{{ item.endereco if item else '' }}">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Data de Início</label>
+        <input type="date" name="data_inicio" class="form-control" value="{{ item.data_inicio if item else '' }}">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Previsão de Término</label>
+        <input type="date" name="data_fim" class="form-control" value="{{ item.data_fim if item else '' }}">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label">Equipe cadastrada</label>
+        <select name="equipe_id" id="sel-equipe" class="form-select">
+          <option value="">—</option>
+          {% for e in equipes %}
+          <option value="{{ e.id }}" data-nome="{{ e.nome }}"
+                  {{ 'selected' if item and item.equipe_id == e.id }}>{{ e.nome }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label">Equipe (texto)</label>
+        <input type="text" name="equipe" id="txt-equipe" class="form-control" placeholder="Nomes ou função"
+               value="{{ item.equipe if item else '' }}" list="equipe-list">
+        <datalist id="equipe-list">
+          {% for f in funcionarios %}{% if f.status == 'Ativo' %}<option value="{{ f.nome }}">{% endif %}{% endfor %}
+        </datalist>
+      </div>
+      <div class="col-12">
+        <label class="form-label">Observações</label>
+        <textarea name="observacoes" class="form-control" rows="3"
+                  placeholder="Detalhes, materiais, instruções...">{{ item.observacoes if item else '' }}</textarea>
+      </div>
+    </div>
+    {{ ui.form_buttons('obras', style='padded') }}
+  </form>
+</div>
+<script nonce="{{ csp_nonce }}">
+// Ao escolher cadastro, preenche o campo texto (snapshot) — ainda editável.
+(function () {
+  function liga(selId, txtId) {
+    var sel = document.getElementById(selId), txt = document.getElementById(txtId);
+    if (!sel || !txt) return;
+    sel.addEventListener('change', function () {
+      var opt = sel.options[sel.selectedIndex];
+      if (sel.value && opt.getAttribute('data-nome')) txt.value = opt.getAttribute('data-nome');
+    });
+  }
+  liga('sel-cliente', 'txt-cliente');
+  liga('sel-equipe', 'txt-equipe');
+})();
+</script>
+{% endblock %}

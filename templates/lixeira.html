@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Lixeira{% endblock %}
+{% block topbar_title %}Lixeira — Recuperação{% endblock %}
+{% block content %}
+
+<div class="ph">
+  <div class="ph-body">
+    <h1><i class="fa fa-trash-can-arrow-up me-2"></i>Lixeira</h1>
+    <p>Itens excluídos ficam aqui e podem ser restaurados. Históricos de movimentação/manutenção não são restaurados.</p>
+  </div>
+  <a href="{{ url_for('cadastros') }}" class="btn-ob-outline ms-auto"><i class="fa fa-arrow-left"></i> Cadastros</a>
+</div>
+
+<div class="tcard">
+  <div style="overflow-x:auto">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th scope="col">Tipo</th>
+          <th scope="col">Item</th>
+          <th scope="col">Excluído por</th>
+          <th scope="col">Quando</th>
+          <th scope="col">Ações</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for it in itens %}
+        <tr>
+          <td><span class="bs bs-andamento" style="text-transform:capitalize">{{ it.tipo }}</span></td>
+          <td style="font-weight:600;color:var(--gray-900)">{{ it.rotulo or '—' }}</td>
+          <td>{{ it.excluido_por or '—' }}</td>
+          <td class="text-muted">{{ (it.excluido_em or '')[:16].replace('T',' ') }}</td>
+          <td>
+            <div style="display:flex;gap:6px">
+              <form method="post" action="{{ url_for('lixeira_restaurar', id_=it.id) }}" style="display:inline"
+                    onsubmit="return confirm('Restaurar este item? Ele volta com um novo registro.')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn-ob-outline btn-ob-sm" title="Restaurar" aria-label="Restaurar {{ it.rotulo }}">
+                  <i class="fa fa-rotate-left" aria-hidden="true"></i> Restaurar
+                </button>
+              </form>
+              <form method="post" action="{{ url_for('lixeira_descartar', id_=it.id) }}" style="display:inline"
+                    onsubmit="return confirm('Remover DEFINITIVAMENTE da lixeira? Não dá para desfazer.')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="tbl-action danger" title="Descartar" aria-label="Descartar {{ it.rotulo }} definitivamente"
+                        style="background:none;border:none;cursor:pointer">
+                  <i class="fa fa-trash" aria-hidden="true"></i>
+                </button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="5">
+            <div class="empty-state">
+              <i class="fa fa-trash-can"></i>
+              <p>Lixeira vazia. Nada foi excluído recentemente.</p>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% endblock %}

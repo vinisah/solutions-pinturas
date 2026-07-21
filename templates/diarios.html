@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}Diário de Obras{% endblock %}
+{% block topbar_title %}Diário de Obras{% endblock %}
+{% block content %}
+<div class="ph">
+  <h1><i class="fa fa-book me-2"></i>Diário de Obras</h1>
+  <p>Registro diário dos serviços executados em cada obra.</p>
+</div>
+
+<div class="d-flex gap-2 mb-3 flex-wrap">
+  <a href="{{ url_for('novo_diario') }}" class="btn-ob"><i class="fa fa-plus me-1"></i>Novo Diário</a>
+  <a href="{{ url_for('diario_pendencias') }}" class="btn-ob-outline"><i class="fa fa-triangle-exclamation me-1"></i>Pendências abertas</a>
+  <div style="flex:1"></div>
+  <a href="{{ url_for('clientes') }}" class="btn-ob-outline"><i class="fa fa-building me-1"></i>Clientes</a>
+  <a href="{{ url_for('equipes') }}" class="btn-ob-outline"><i class="fa fa-people-group me-1"></i>Equipes</a>
+</div>
+
+<div class="form-card mb-3">
+  <form method="get" class="row g-2 align-items-end">
+    <div class="col-md-3">
+      <label class="form-label">Obra</label>
+      <select name="obra" class="form-select form-select-sm">
+        <option value="">Todas</option>
+        {% for o in obras %}<option value="{{ o.id }}" {{ 'selected' if args.get('obra')|int == o.id }}>{{ o.nome }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label">Cliente</label>
+      <select name="cliente" class="form-select form-select-sm">
+        <option value="">Todos</option>
+        {% for c in clientes %}<option value="{{ c.id }}" {{ 'selected' if args.get('cliente')|int == c.id }}>{{ c.nome }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label">Equipe</label>
+      <select name="equipe" class="form-select form-select-sm">
+        <option value="">Todas</option>
+        {% for e in equipes %}<option value="{{ e.id }}" {{ 'selected' if args.get('equipe')|int == e.id }}>{{ e.nome }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label">Status</label>
+      <select name="status" class="form-select form-select-sm">
+        <option value="">Todos</option>
+        {% for s in status_opcoes %}<option {{ 'selected' if args.get('status') == s }}>{{ s }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-1">
+      <label class="form-label">De</label>
+      <input type="date" name="data_ini" class="form-control form-control-sm" value="{{ args.get('data_ini','') }}">
+    </div>
+    <div class="col-md-1">
+      <label class="form-label">Até</label>
+      <input type="date" name="data_fim" class="form-control form-control-sm" value="{{ args.get('data_fim','') }}">
+    </div>
+    <div class="col-md-1 d-flex gap-1">
+      <button class="btn btn-ob-outline btn-ob-sm" type="submit"><i class="fa fa-search"></i></button>
+      <a href="{{ url_for('diarios') }}" class="btn btn-ob-outline btn-ob-sm" title="Limpar"><i class="fa fa-times"></i></a>
+    </div>
+    <div class="col-12 d-flex align-items-center gap-2">
+      <input type="checkbox" name="pend" value="1" id="pend-check" {{ 'checked' if args.get('pend') == '1' }}>
+      <label for="pend-check" style="margin:0;cursor:pointer;font-size:.85rem">Só com pendências abertas</label>
+    </div>
+  </form>
+</div>
+
+<div class="tcard">
+  <div class="tcard-header">
+    <div>
+      <div class="tcard-title">Diários</div>
+      <div class="tcard-sub">{{ items|length }} registro(s){% if items|length >= 1000 %} — mostrando os 1000 mais recentes; refine por data/obra{% endif %}</div>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table mb-0">
+      <thead>
+        <tr>
+          <th scope="col">Nº</th><th scope="col">Data</th><th scope="col">Cliente</th>
+          <th scope="col">Obra</th><th scope="col">Setor</th><th scope="col">Equipe</th>
+          <th scope="col">Status</th><th scope="col">Pend.</th><th scope="col">Fotos</th>
+          <th scope="col" class="text-end">Ações</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in items %}
+        <tr>
+          <td><span class="code">{{ d.numero }}</span></td>
+          <td>{{ d.data | data_br }}</td>
+          <td>{{ d.cliente_nome or '—' }}</td>
+          <td>{{ d.obra_nome }}</td>
+          <td>{{ d.setor_nome or '—' }}</td>
+          <td>{{ d.equipe_nome or '—' }}</td>
+          <td>{{ d.status }}</td>
+          <td>{% if d.pendencias_abertas %}<strong>{{ d.pendencias_abertas }}</strong>{% else %}—{% endif %}</td>
+          <td>{{ d.n_fotos or '—' }}</td>
+          <td class="text-end">
+            <a href="{{ url_for('diario_detalhe', id_=d.id) }}" class="btn btn-ob-outline btn-ob-sm" title="Ver"><i class="fa fa-eye"></i></a>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="10" class="text-center py-4 text-muted">Nenhum diário encontrado.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

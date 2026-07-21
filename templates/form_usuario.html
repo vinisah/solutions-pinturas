@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block title %}{{ acao }} Usuário{% endblock %}
+{% block topbar_title %}{{ acao }} Usuário{% endblock %}
+{% block content %}
+
+<div class="ph">
+  <div class="ph-body">
+    <h1><i class="fa fa-user-gear me-2"></i>{{ acao }} Usuário</h1>
+    <p>{% if acao == 'Novo' %}Crie um novo acesso ao sistema{% else %}Edite as informações e permissões do usuário{% endif %}</p>
+  </div>
+</div>
+
+<form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  <div style="display:grid;grid-template-columns:2fr 1fr;gap:18px;align-items:start">
+
+    <!-- Left: dados básicos -->
+    <div>
+      <div class="tcard mb-4">
+        <div class="tcard-header">
+          <div class="tcard-title"><i class="fa fa-id-card me-2" style="color:var(--amber)"></i>Dados do Usuário</div>
+        </div>
+        <div class="tcard-body">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+            <div>
+              <label class="form-label">Nome completo *</label>
+              <input type="text" name="nome" class="form-control"
+                     value="{{ item.nome if item else '' }}"
+                     placeholder="Ex: João Silva" required>
+            </div>
+            <div>
+              <label class="form-label">Username *</label>
+              <input type="text" name="username" class="form-control"
+                     value="{{ item.username if item else '' }}"
+                     placeholder="joao.silva" {% if item %}readonly{% endif %} required>
+              {% if item %}<div style="font-size:11px;color:var(--gray-400);margin-top:3px">Username não pode ser alterado</div>{% endif %}
+            </div>
+            <div>
+              <label class="form-label">Perfil</label>
+              <select name="role" class="form-select">
+                <option value="user" {% if item and item.role != 'admin' %}selected{% endif %}>Usuário</option>
+                <option value="admin" {% if item and item.role == 'admin' %}selected{% endif %}>Administrador</option>
+              </select>
+            </div>
+            <div>
+              <label class="form-label">Status</label>
+              <select name="ativo" class="form-select">
+                <option value="1" {% if not item or item.ativo %}selected{% endif %}>Ativo</option>
+                <option value="0" {% if item and not item.ativo %}selected{% endif %}>Inativo</option>
+              </select>
+            </div>
+            <div style="grid-column:1/-1">
+              <label class="form-label">Funcionário vinculado</label>
+              <select name="funcionario_id" class="form-select">
+                <option value="">— Nenhum —</option>
+                {% for f in funcionarios %}
+                <option value="{{ f.id }}" {% if item and item.funcionario_id == f.id %}selected{% endif %}>{{ f.nome }}{% if f.funcao %} — {{ f.funcao }}{% endif %}</option>
+                {% endfor %}
+              </select>
+              <div style="font-size:11px;color:var(--gray-400);margin-top:4px">
+                Necessário para o usuário registrar movimentações e retirar kits no próprio nome.
+              </div>
+            </div>
+            <div style="grid-column:1/-1">
+              <label class="form-label">
+                Senha {% if item %}(deixe em branco para não alterar){% else %}*{% endif %}
+              </label>
+              <input type="password" name="senha" class="form-control"
+                     placeholder="Mín. 8 chars, 1 maiúscula, 1 número, 1 especial"
+                     {% if not item %}required{% endif %} autocomplete="new-password">
+              <div style="font-size:11px;color:var(--gray-400);margin-top:4px">
+                Requisitos: 8+ caracteres, 1 letra maiúscula, 1 número, 1 caractere especial (ex: @#$!%)
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: permissões -->
+    <div>
+      <div class="tcard">
+        <div class="tcard-header">
+          <div class="tcard-title"><i class="fa fa-shield-halved me-2" style="color:var(--amber)"></i>Permissões</div>
+        </div>
+        <div class="tcard-body">
+          <div style="font-size:11.5px;color:var(--gray-400);margin-bottom:14px">
+            Selecione quais módulos este usuário pode acessar.
+          </div>
+          {% set perms = [
+            ('perm_ferramentas',   'fa-wrench',      'Ferramentas'),
+            ('perm_movimentacoes', 'fa-right-left',  'Movimentações'),
+            ('perm_kits',          'fa-box-open',    'Kits'),
+            ('perm_estoque',       'fa-warehouse',   'Estoque'),
+            ('perm_obras',         'fa-hard-hat',    'Obras'),
+            ('perm_diario',        'fa-book',        'Diário de Obras'),
+            ('perm_funcionarios',  'fa-users',       'Funcionários'),
+            ('perm_relatorios',    'fa-file-lines',  'Relatórios'),
+            ('perm_cadastros',     'fa-layer-group', 'Cadastros'),
+            ('perm_configuracoes', 'fa-gear',        'Configurações'),
+          ] %}
+          {% for perm_key, icon, label in perms %}
+          {% set checked = (not item) or item.get(perm_key, 0) %}
+          {% if perm_key == 'perm_configuracoes' %}{% set checked = item and item.get(perm_key, 0) %}{% endif %}
+          <label style="display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:7px;cursor:pointer;transition:background .1s;margin-bottom:4px"
+                 onmouseover="this.style.background='var(--gray-100)'" onmouseout="this.style.background='transparent'">
+            <input type="checkbox" name="{{ perm_key }}" value="1"
+                   {% if checked %}checked{% endif %}
+                   style="width:15px;height:15px;accent-color:var(--amber);flex-shrink:0">
+            <i class="fa {{ icon }}" style="width:14px;color:var(--gray-400)"></i>
+            <span style="font-size:13px;font-weight:500;color:var(--gray-900)">{{ label }}</span>
+          </label>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Actions -->
+  <div style="display:flex;gap:10px;margin-top:6px">
+    <a href="{{ url_for('setup') }}" class="btn-ob-outline">
+      <i class="fa fa-arrow-left"></i> Cancelar
+    </a>
+    <button type="submit" class="btn-ob">
+      <i class="fa fa-{{ 'plus' if acao == 'Novo' else 'floppy-disk' }}"></i>
+      {{ 'Criar Usuário' if acao == 'Novo' else 'Salvar Alterações' }}
+    </button>
+  </div>
+</form>
+
+{% endblock %}

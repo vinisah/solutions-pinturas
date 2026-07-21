@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Retirar Kits{% endblock %}
+{% block topbar_title %}Retirar Kits{% endblock %}
+{% block content %}
+
+<div class="ph">
+  <div class="ph-body">
+    <h1><i class="fa fa-dolly me-2"></i>Retirar Kits</h1>
+    <p>Selecione os kits e o responsável. Itens em falta no estoque não saem.</p>
+  </div>
+</div>
+
+<div class="form-card">
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="form_token" value="{{ form_token }}">
+
+    <div class="mb-3">
+      <label class="form-label">Responsável *</label>
+      {% if is_priv %}
+      <select name="responsavel_id" class="form-select" required>
+        <option value="">— Selecione o responsável —</option>
+        {% for f in funcionarios %}
+        <option value="{{ f.id }}">{{ f.nome }}{% if f.funcao %} — {{ f.funcao }}{% endif %}</option>
+        {% endfor %}
+      </select>
+      {% else %}
+        {% if proprio_func %}
+        <input type="text" class="form-control" value="{{ proprio_func.nome }}" disabled>
+        <input type="hidden" name="responsavel_id" value="{{ proprio_func.id }}">
+        <div style="font-size:11px;color:var(--gray-400);margin-top:4px">Você só pode retirar kits no seu próprio nome.</div>
+        {% else %}
+        <div class="flash error"><i class="fa fa-circle-xmark"></i>Seu usuário não está vinculado a um funcionário. Contate o administrador.</div>
+        {% endif %}
+      {% endif %}
+    </div>
+
+    <div class="mb-3">
+      <label class="form-label">Obra (centro de custo) *</label>
+      <select name="obra_id" class="form-select" required>
+        <option value="">— Selecione a obra —</option>
+        {% for o in obras %}
+        <option value="{{ o.id }}">{{ o.nome }}{% if o.status %} ({{ o.status }}){% endif %}</option>
+        {% endfor %}
+      </select>
+      <div style="font-size:11px;color:var(--gray-400);margin-top:4px">O material consumido na retirada será lançado nesta obra.</div>
+    </div>
+
+    <div class="mb-3">
+      <label class="form-label">Kits a retirar *</label>
+      <div style="font-size:12px;color:var(--gray-400);margin-bottom:8px">Marque os kits e informe quantas unidades de cada.</div>
+      <div style="display:flex;flex-direction:column;gap:8px;max-height:340px;overflow:auto;border:1px solid var(--gray-200);border-radius:9px;padding:12px">
+        {% for k in kits %}
+        <div style="display:flex;align-items:center;gap:10px">
+          <label style="display:flex;align-items:center;gap:10px;cursor:pointer;flex:1">
+            <input type="checkbox" name="kit_ids" value="{{ k.id }}">
+            <span style="font-weight:600">{{ k.nome }}</span>
+            {% if k.codigo %}<span class="code">{{ k.codigo }}</span>{% endif %}
+            <span style="font-size:12px;color:var(--gray-400)">{{ k.itens|length }} item(ns)</span>
+          </label>
+          <div style="display:flex;align-items:center;gap:5px">
+            <span style="font-size:12px;color:var(--gray-400)">Qtd</span>
+            <input type="number" name="qtd_{{ k.id }}" value="1" min="1" max="99"
+                   class="form-control form-control-sm" style="width:70px">
+          </div>
+        </div>
+        {% else %}
+        <div class="text-muted">Nenhum kit cadastrado. Crie em Central de Cadastros.</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="d-flex gap-2 mt-4">
+      <button type="submit" class="btn-ob"><i class="fa fa-dolly me-1"></i>Confirmar Retirada</button>
+      <a href="{{ url_for('kits') }}" class="btn-ob-outline">Cancelar</a>
+    </div>
+  </form>
+</div>
+
+{% endblock %}

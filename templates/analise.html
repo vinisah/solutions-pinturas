@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Análise de Cuidado{% endblock %}
+{% block topbar_title %}Análise de Cuidado por Funcionário{% endblock %}
+{% block content %}
+
+<div class="ph">
+  <div class="ph-icon" style="color:var(--amber)"><i class="fa fa-chart-bar"></i></div>
+  <div class="ph-body">
+    <h1>Análise de Cuidado</h1>
+    <p>Pontuação baseada em movimentações ativas por funcionário</p>
+  </div>
+</div>
+
+<div class="grid-3">
+  {% for s in scores %}
+  {% set func = s.funcionario %}
+  {% set score_color = '#34C759' if s.score >= 80 else ('#F5A623' if s.score >= 50 else '#FF3B30') %}
+  <div class="tcard">
+    <div class="tcard-body">
+
+      <!-- Cabeçalho: avatar + nome + pontuação -->
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
+        <div class="avatar">{{ func.nome[0].upper() }}</div>
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:700;font-size:14px;color:var(--gray-900);
+                      white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+            {{ func.nome }}
+          </div>
+          <div style="font-size:11.5px;color:var(--gray-400);margin-top:2px">
+            {{ func.funcao or '—' }}
+          </div>
+        </div>
+        <div style="font-size:26px;font-weight:800;letter-spacing:-0.03em;
+                    flex-shrink:0;color:{{ score_color }}">
+          {{ s.score }}
+        </div>
+      </div>
+
+      <!-- Barra de pontuação -->
+      <div class="score-bar" style="margin-bottom:14px">
+        <div class="score-bar-fill" style="width:{{ s.score }}%;background:{{ score_color }}"></div>
+      </div>
+
+      <!-- Stats: movimentações / devolvidas / em aberto -->
+      <div style="display:flex;border-top:1px solid var(--gray-200);padding-top:12px">
+        <div style="flex:1;text-align:center;padding:0 6px">
+          <div style="font-weight:700;font-size:17px;color:var(--gray-900)">{{ s.total }}</div>
+          <div style="font-size:11px;color:var(--gray-400);margin-top:3px;white-space:nowrap">Movimentações</div>
+        </div>
+        <div style="width:1px;background:var(--gray-200);flex-shrink:0"></div>
+        <div style="flex:1;text-align:center;padding:0 6px">
+          <div style="font-weight:700;font-size:17px;color:var(--green)">{{ s.concluidas }}</div>
+          <div style="font-size:11px;color:var(--gray-400);margin-top:3px;white-space:nowrap">Devolvidas</div>
+        </div>
+        <div style="width:1px;background:var(--gray-200);flex-shrink:0"></div>
+        <div style="flex:1;text-align:center;padding:0 6px">
+          <div style="font-weight:700;font-size:17px;color:var(--amber)">{{ s.ativas }}</div>
+          <div style="font-size:11px;color:var(--gray-400);margin-top:3px;white-space:nowrap">Em aberto</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+  {% else %}
+  <div class="tcard" style="grid-column:1/-1">
+    <div class="empty-state">
+      <i class="fa fa-chart-bar"></i>
+      <p>Nenhum dado de movimentação disponível.</p>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+{% endblock %}

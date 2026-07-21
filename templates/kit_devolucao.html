@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Devolução de Kit{% endblock %}
+{% block topbar_title %}Devolução de Kit{% endblock %}
+{% block content %}
+
+<div class="ph">
+  <div class="ph-body">
+    <h1><i class="fa fa-rotate-left me-2"></i>{{ 'Aprovar Devolução' if aprovacao else 'Devolver Kit' }}</h1>
+    <p>{{ retirada.kit_nome }} — responsável {{ retirada.responsavel_nome or '—' }}</p>
+  </div>
+</div>
+
+<div class="form-card">
+  {% if aprovacao %}
+  <div class="flash info"><i class="fa fa-circle-info"></i>Confira a devolução preenchida pelo usuário e aprove para retornar os itens em bom estado ao estoque.</div>
+  {% else %}
+  <div class="flash info"><i class="fa fa-circle-info"></i>Informe a condição de cada item. Apenas itens em bom estado (OK) retornam ao estoque com observação "Usados". Faltou/Quebrou/Perdeu contam no controle de cuidado.</div>
+  {% endif %}
+
+  <form method="post" action="{{ url_for('kit_aprovar', retirada_id=retirada.id) if aprovacao else url_for('kit_devolver', retirada_id=retirada.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+    <div class="table-responsive">
+      <table class="table mb-0">
+        <thead>
+          <tr><th>Item</th><th>Saiu</th><th>OK</th><th>Faltou</th><th>Quebrou</th><th>Perdeu</th><th>Obs</th></tr>
+        </thead>
+        <tbody>
+          {% set devmap = {} %}
+          {% for d in retirada.devolucao %}{% set _ = devmap.update({d.item_id: d}) %}{% endfor %}
+          {% for it in retirada.itens %}
+          {% set saiu = it.quantidade %}
+          {% set d = devmap.get(it.item_id) %}
+          <tr>
+            <td><strong>{{ it.item_nome }}</strong></td>
+            <td>{{ saiu }}</td>
+            {% if aprovacao %}
+            <td>{{ d.qtd_ok if d else saiu }}</td>
+            <td>{{ d.qtd_faltou if d else 0 }}</td>
+            <td>{{ d.qtd_quebrou if d else 0 }}</td>
+            <td>{{ d.qtd_perdeu if d else 0 }}</td>
+            <td style="font-size:.85rem">{{ d.obs if d else '' }}</td>
+            {% else %}
+            <td><input type="number" step="0.01" min="0" name="ok_{{ it.item_id }}" value="{{ saiu }}" class="form-control form-control-sm" style="width:80px"></td>
+            <td><input type="number" step="0.01" min="0" name="faltou_{{ it.item_id }}" value="0" class="form-control form-control-sm" style="width:80px"></td>
+            <td><input type="number" step="0.01" min="0" name="quebrou_{{ it.item_id }}" value="0" class="form-control form-control-sm" style="width:80px"></td>
+            <td><input type="number" step="0.01" min="0" name="perdeu_{{ it.item_id }}" value="0" class="form-control form-control-sm" style="width:80px"></td>
+            <td><input type="text" name="obs_{{ it.item_id }}" class="form-control form-control-sm" placeholder="opcional"></td>
+            {% endif %}
+          </tr>
+          {% else %}
+          <tr><td colspan="7" class="text-muted">Kit sem itens registrados.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="d-flex gap-2 mt-4">
+      {% if aprovacao %}
+      <button type="submit" class="btn-ob"><i class="fa fa-check me-1"></i>Aprovar Devolução</button>
+      {% elif is_admin %}
+      <button type="submit" class="btn-ob"><i class="fa fa-check me-1"></i>Confirmar Devolução</button>
+      {% else %}
+      <button type="submit" class="btn-ob"><i class="fa fa-paper-plane me-1"></i>Solicitar Devolução</button>
+      {% endif %}
+      <a href="{{ url_for('kit_movimentacoes') }}" class="btn-ob-outline">Cancelar</a>
+    </div>
+  </form>
+</div>
+
+{% endblock %}

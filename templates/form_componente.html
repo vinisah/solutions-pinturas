@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% import "macros/_ui.html" as ui %}
+{% block title %}{{ acao }} Componente{% endblock %}
+{% block topbar_title %}{{ acao }} Componente{% endblock %}
+{% block content %}
+<div class="ph">
+  <h1><i class="fa fa-puzzle-piece me-2"></i>{{ acao }} Componente</h1>
+  <p>Ferramenta: <strong>{{ ferramenta.label }}</strong></p>
+</div>
+<div class="form-card">
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="row g-3">
+      <div class="col-md-8">
+        <label class="form-label">Nome do Componente *</label>
+        <input type="text" name="nome" class="form-control" placeholder="Ex: Disco de Corte, Polca, Punhal..."
+               value="{{ item.nome if item else '' }}" required>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Quantidade</label>
+        <input type="number" name="quantidade" class="form-control" min="1" value="{{ item.quantidade if item else '1' }}">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">Status</label>
+        <select name="status" class="form-select">
+          {% for s in ['OK','Desgastado','Danificado','Substituído'] %}
+          <option {{ 'selected' if item and item.status == s else '' }}>{{ s }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">Observações</label>
+        <input type="text" name="observacoes" class="form-control" placeholder="Notas, estado, etc."
+               value="{{ item.observacoes if item else '' }}">
+      </div>
+    </div>
+    {{ ui.form_buttons('ver_componentes', cancel_kwargs={'id_': ferramenta.id}, style='padded') }}
+  </form>
+</div>
+{% endblock %}

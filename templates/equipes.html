@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Equipes{% endblock %}
+{% block topbar_title %}Equipes{% endblock %}
+{% block content %}
+<div class="ph">
+  <h1><i class="fa fa-people-group me-2"></i>Equipes</h1>
+  <p>Equipes de trabalho vinculadas aos diários de obra.</p>
+</div>
+
+<div class="d-flex gap-2 mb-3">
+  <a href="{{ url_for('nova_equipe') }}" class="btn-ob"><i class="fa fa-plus me-1"></i>Nova Equipe</a>
+  <a href="{{ url_for('diarios') }}" class="btn-ob-outline ms-auto"><i class="fa fa-book me-1"></i>Diários</a>
+</div>
+
+<div class="tcard">
+  <div class="tcard-header">
+    <div>
+      <div class="tcard-title">Equipes</div>
+      <div class="tcard-sub">{{ items|length }} cadastrada(s)</div>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table mb-0">
+      <thead>
+        <tr>
+          <th scope="col">Nome</th><th scope="col">Encarregado</th>
+          <th scope="col">Integrantes</th><th scope="col">Situação</th>
+          <th scope="col" class="text-end">Ações</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in items %}
+        <tr>
+          <td><strong>{{ e.nome }}</strong></td>
+          <td>{{ e.encarregado_nome or '—' }}</td>
+          <td>{{ e.n_membros }}</td>
+          <td>{{ 'Ativa' if e.ativo else 'Inativa' }}</td>
+          <td class="text-end">
+            <a href="{{ url_for('editar_equipe', id_=e.id) }}" class="btn btn-ob-outline btn-ob-sm"><i class="fa fa-pen"></i></a>
+            {% if current_user.role == 'admin' %}
+            <form method="post" action="{{ url_for('excluir_equipe', id_=e.id) }}" style="display:inline"
+                  onsubmit="return confirm('Excluir esta equipe?')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button class="btn btn-ob-outline btn-ob-sm" type="submit"><i class="fa fa-trash"></i></button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center py-4 text-muted">Nenhuma equipe cadastrada.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

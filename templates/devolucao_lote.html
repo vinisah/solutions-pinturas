@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Devolver Lote{% endblock %}
+{% block topbar_title %}Devolução de Ferramentas{% endblock %}
+{% block content %}
+
+<div class="ph">
+  <div class="ph-body">
+    <h1><i class="fa fa-rotate-left me-2"></i>Devolução em Lote</h1>
+    <p>Marque as ferramentas que voltaram. As não marcadas ficam pendentes (em campo).</p>
+  </div>
+</div>
+
+<div class="form-card">
+  <div style="display:flex;flex-wrap:wrap;gap:18px;margin-bottom:18px;font-size:13px;color:var(--gray-500)">
+    <div><strong>Responsável:</strong> {{ lote.responsavel_nome or '—' }}</div>
+    <div><strong>Destino:</strong> {{ lote.destino or '—' }}</div>
+    <div><strong>Data:</strong> {{ lote.data or '—' }}</div>
+    <div><strong>Em campo:</strong> {{ lote.em_campo }}/{{ lote.total }}</div>
+  </div>
+
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+    <div style="display:flex;flex-direction:column;gap:8px;border:1px solid var(--gray-200);border-radius:9px;padding:12px">
+      {% for it in lote.itens %}
+        {% if it.status == 'Ativa' %}
+        <label style="display:flex;align-items:center;gap:10px;cursor:pointer">
+          <input type="checkbox" name="voltou" value="{{ it.mov_id }}" checked>
+          <span style="font-weight:600">{{ it.ferramenta_desc }}</span>
+          {% if it.nao_devolvida %}<span style="font-size:10px;color:#CC2E26;font-weight:700">marcada não devolvida</span>{% endif %}
+          <span style="font-size:11px;color:var(--gray-400);margin-left:auto">origem: {{ it.origem or '—' }}</span>
+        </label>
+        {% else %}
+        <div style="display:flex;align-items:center;gap:10px;opacity:.5">
+          <i class="fa fa-circle-check" style="color:var(--green)"></i>
+          <span style="font-weight:600">{{ it.ferramenta_desc }}</span>
+          <span style="font-size:11px;color:var(--green);margin-left:auto">já devolvida</span>
+        </div>
+        {% endif %}
+      {% endfor %}
+    </div>
+
+    <div style="font-size:12px;color:var(--gray-400);margin-top:8px">
+      Desmarque a ferramenta que <strong>não voltou</strong> — ela permanece em campo como pendência.
+    </div>
+
+    <div class="d-flex gap-2 mt-4">
+      <button type="submit" class="btn-ob"><i class="fa fa-check me-1"></i>Confirmar Devolução</button>
+      <a href="{{ url_for('movimentacoes') }}" class="btn-ob-outline">Cancelar</a>
+    </div>
+  </form>
+</div>
+
+{% endblock %}

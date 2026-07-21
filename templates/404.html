@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Página não encontrada{% endblock %}
+{% block topbar_title %}Erro 404{% endblock %}
+{% block content %}
+<div class="empty-state" style="padding:80px 40px;">
+  <i class="fa fa-circle-question" style="font-size:56px;opacity:.2;margin-bottom:20px;display:block;color:var(--amber)"></i>
+  <h2 style="font-size:22px;font-weight:800;color:var(--gray-900);margin-bottom:8px;">Página não encontrada</h2>
+  <p style="font-size:14px;color:var(--gray-400);margin-bottom:24px;">O endereço solicitado não existe ou foi removido.</p>
+  <a href="{{ url_for('dashboard') }}" class="btn-ob">
+    <i class="fa fa-house"></i> Voltar ao início
+  </a>
+</div>
+{% endblock %}

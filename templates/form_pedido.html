@@ -1,0 +1,265 @@
+{% extends "base.html" %}
+{% block title %}Novo Pedido{% endblock %}
+{% block topbar_title %}Novo Pedido{% endblock %}
+
+{% block content %}
+<div class="ph">
+  <div class="ph-icon" style="color:var(--amber)"><i class="fa fa-cart-plus"></i></div>
+  <div class="ph-body">
+    <h1>Novo Pedido de Material</h1>
+    <p>Selecione os itens necessários e envie a solicitação</p>
+  </div>
+  <a href="{{ url_for('pedidos') }}" class="btn-ob-outline ms-auto">
+    <i class="fa fa-arrow-left"></i> Voltar
+  </a>
+</div>
+
+<form method="post" id="pedido-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  <div class="grid-2" style="gap:18px;margin-bottom:18px">
+    <!-- Solicitante -->
+    <div class="form-card">
+      <div style="font-size:13px;font-weight:700;color:var(--gray-900);margin-bottom:14px;display:flex;align-items:center;gap:8px">
+        <i class="fa fa-user" style="color:var(--amber)"></i> Solicitante
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Nome do solicitante *</label>
+        <input type="text" name="solicitante" class="form-control"
+               placeholder="Nome de quem está solicitando" required>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Funcionário (opcional)</label>
+        <select name="funcionario_id" class="form-select">
+          <option value="">— Selecionar funcionário —</option>
+          {% for f in funcionarios %}
+          <option value="{{ f.id }}">{{ f.nome }} — {{ f.funcao or '' }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Obra (centro de custo) *</label>
+        <select name="obra_id" class="form-select" required>
+          <option value="">— Selecione a obra —</option>
+          {% for o in obras %}
+          <option value="{{ o.id }}">{{ o.nome }}{% if o.status %} ({{ o.status }}){% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="form-label">Observações</label>
+        <textarea name="observacoes" class="form-control" rows="3"
+                  placeholder="Informações adicionais, urgência, etc."></textarea>
+      </div>
+    </div>
+
+    <!-- Resumo do pedido -->
+    <div class="form-card" style="display:flex;flex-direction:column">
+      <div style="font-size:13px;font-weight:700;color:var(--gray-900);margin-bottom:14px;display:flex;align-items:center;gap:8px">
+        <i class="fa fa-list-check" style="color:var(--amber)"></i> Resumo
+      </div>
+      <div id="resumo-vazio" style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;color:var(--gray-400);text-align:center">
+        <i class="fa fa-box-open" style="font-size:28px;margin-bottom:10px;opacity:.3"></i>
+        <p style="font-size:13px">Adicione itens na tabela ao lado</p>
+      </div>
+      <div id="resumo-lista" style="display:none;flex:1;flex-direction:column;gap:8px"></div>
+      <div id="resumo-footer" style="display:none;margin-top:14px;padding-top:12px;border-top:1px solid var(--gray-200)">
+        <span style="font-size:12px;color:var(--gray-400)">Total de itens: </span>
+        <strong id="total-itens">0</strong>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tabela de itens -->
+  <div class="tcard" style="margin-bottom:18px">
+    <div class="tcard-header">
+      <div>
+        <div class="tcard-title"><i class="fa fa-boxes-stacked me-1" style="color:var(--amber)"></i>Itens do Pedido</div>
+        <div class="tcard-sub">Adicione os materiais e ferramentas necessários</div>
+      </div>
+      <button type="button" class="btn-ob" onclick="adicionarLinha()">
+        <i class="fa fa-plus"></i> Adicionar Item
+      </button>
+    </div>
+    <div class="tcard-body" style="padding:0">
+      <table class="tbl" id="itens-table">
+        <thead>
+          <tr>
+            <th scope="col" style="width:35%">Item / Material</th>
+            <th scope="col" style="width:15%">Tipo</th>
+            <th scope="col" style="width:12%">Quantidade</th>
+            <th scope="col" style="width:10%">Unidade</th>
+            <th scope="col" style="width:20%">Do estoque</th>
+            <th scope="col" style="width:8%"></th>
+          </tr>
+        </thead>
+        <tbody id="itens-body">
+          <!-- linhas inseridas via JS -->
+        </tbody>
+      </table>
+      <div id="itens-vazio" style="text-align:center;padding:30px;color:var(--gray-400);font-size:13px">
+        <i class="fa fa-arrow-up" style="display:block;margin-bottom:6px;opacity:.4"></i>
+        Clique em "+ Adicionar Item" para começar
+      </div>
+    </div>
+  </div>
+
+  <!-- Estoque disponível (para referência) -->
+  {% if estoque_itens %}
+  <div class="tcard" style="margin-bottom:18px">
+    <div class="tcard-header" onclick="toggleEstoqueRef()" style="cursor:pointer">
+      <div>
+        <div class="tcard-title"><i class="fa fa-warehouse me-1" style="color:var(--gray-400)"></i>Estoque disponível — referência</div>
+        <div class="tcard-sub">Clique para ver / ocultar</div>
+      </div>
+      <i class="fa fa-chevron-down" id="estoque-chevron"></i>
+    </div>
+    <div id="estoque-ref" style="display:none">
+      <div class="table-responsive">
+        <table class="tbl">
+          <thead><tr><th scope="col">Produto</th><th scope="col">Categoria</th><th scope="col">Qtd</th><th scope="col">Unidade</th><th scope="col"></th></tr></thead>
+          <tbody>
+            {% for e in estoque_itens %}
+            <tr>
+              <td>{{ e.produto }}</td>
+              <td>{{ e.categoria or '—' }}</td>
+              <td style="font-weight:700;color:{{ 'var(--red)' if e.quantidade <= e.estoque_min else 'var(--green)' }}">
+                {{ e.quantidade }}
+              </td>
+              <td>{{ e.unidade }}</td>
+              <td>
+                <button type="button" class="btn-ob-outline btn-ob-sm"
+                        onclick='adicionarDoEstoque({{ e.id }}, {{ e.produto|tojson }}, {{ e.quantidade }}, {{ e.unidade|tojson }})'>
+                  <i class="fa fa-plus"></i> Pedir
+                </button>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <div style="display:flex;gap:10px;justify-content:flex-end">
+    <a href="{{ url_for('pedidos') }}" class="btn-ob-outline">Cancelar</a>
+    <button type="submit" class="btn-ob" id="btn-submit">
+      <i class="fa fa-paper-plane"></i> Enviar Pedido
+    </button>
+  </div>
+</form>
+
+<script nonce="{{ csp_nonce }}">
+  var _linhaIdx = 0;
+
+  function adicionarLinha(nome, qtd, unidade, tipo, itemId) {
+    nome    = nome    || '';
+    qtd     = qtd     || 1;
+    unidade = unidade || 'UN';
+    tipo    = tipo    || 'material';
+    itemId  = itemId  || '';
+
+    var idx = _linhaIdx++;
+    var tr = document.createElement('tr');
+    tr.id = 'linha-' + idx;
+    tr.innerHTML =
+      '<td><input type="text" name="item_nome[]" class="form-control form-control-sm item-nome"'
+      + ' placeholder="Descreva o item..." value="' + _esc(nome) + '" required'
+      + ' oninput="atualizarResumo()"></td>'
+      + '<td>'
+      + '<select name="item_tipo[]" class="form-select form-control-sm">'
+      + '<option value="material"' + (tipo==='material' ? ' selected':'') + '>Material</option>'
+      + '<option value="ferramenta"' + (tipo==='ferramenta' ? ' selected':'') + '>Ferramenta</option>'
+      + '<option value="epi"' + (tipo==='epi' ? ' selected':'') + '>EPI</option>'
+      + '<option value="outro"' + (tipo==='outro' ? ' selected':'') + '>Outro</option>'
+      + '</select></td>'
+      + '<td><input type="number" name="item_qtd[]" class="form-control form-control-sm item-qtd"'
+      + ' value="' + qtd + '" min="0.01" step="0.01" style="width:80px"'
+      + ' oninput="atualizarResumo()"></td>'
+      + '<td><input type="text" name="item_unidade[]" class="form-control form-control-sm"'
+      + ' value="' + _esc(unidade) + '" placeholder="UN" style="width:60px"></td>'
+      + '<td><input type="hidden" name="item_id[]" value="' + itemId + '">'
+      + (itemId ? '<span style="font-size:11px;color:var(--green)"><i class="fa fa-check-circle me-1"></i>Do estoque</span>' : '<span style="font-size:11px;color:var(--gray-400)">Manual</span>')
+      + '</td>'
+      + '<td><button type="button" onclick="removerLinha('+idx+')" '
+      + 'style="background:none;border:none;cursor:pointer;color:var(--red);font-size:14px;padding:4px">'
+      + '<i class="fa fa-trash"></i></button></td>';
+    document.getElementById('itens-body').appendChild(tr);
+    document.getElementById('itens-vazio').style.display = 'none';
+    atualizarResumo();
+  }
+
+  function removerLinha(idx) {
+    var tr = document.getElementById('linha-' + idx);
+    if (tr) tr.remove();
+    var tbody = document.getElementById('itens-body');
+    if (!tbody.children.length)
+      document.getElementById('itens-vazio').style.display = 'block';
+    atualizarResumo();
+  }
+
+  function adicionarDoEstoque(id, nome, qtd, unidade) {
+    adicionarLinha(nome, 1, unidade, 'material', id);
+    // rola para a tabela
+    document.getElementById('itens-table').scrollIntoView({behavior:'smooth', block:'center'});
+  }
+
+  function atualizarResumo() {
+    var nomes = document.querySelectorAll('.item-nome');
+    var qtds  = document.querySelectorAll('.item-qtd');
+    var lista = document.getElementById('resumo-lista');
+    var vazio = document.getElementById('resumo-vazio');
+    var footer = document.getElementById('resumo-footer');
+    lista.innerHTML = '';
+    var count = 0;
+    nomes.forEach(function(el, i) {
+      var nome = el.value.trim();
+      var qtd  = qtds[i] ? qtds[i].value : '';
+      if (!nome) return;
+      count++;
+      var div = document.createElement('div');
+      div.style.cssText = 'display:flex;justify-content:space-between;align-items:center;'
+        + 'padding:6px 10px;background:var(--gray-100);border-radius:7px;font-size:12.5px';
+      div.innerHTML = '<span style="color:var(--gray-900);font-weight:500">' + _esc(nome) + '</span>'
+        + '<span style="color:var(--amber-dark);font-weight:700">' + qtd + '</span>';
+      lista.appendChild(div);
+    });
+    if (count > 0) {
+      vazio.style.display = 'none';
+      lista.style.display = 'flex';
+      footer.style.display = 'block';
+      document.getElementById('total-itens').textContent = count;
+    } else {
+      vazio.style.display = 'flex';
+      lista.style.display = 'none';
+      footer.style.display = 'none';
+    }
+  }
+
+  function toggleEstoqueRef() {
+    var el = document.getElementById('estoque-ref');
+    var ic = document.getElementById('estoque-chevron');
+    var open = el.style.display !== 'none';
+    el.style.display = open ? 'none' : 'block';
+    ic.style.transform = open ? '' : 'rotate(180deg)';
+  }
+
+  function _esc(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  // Validação antes de enviar
+  document.getElementById('pedido-form').addEventListener('submit', function(e) {
+    var nomes = document.querySelectorAll('.item-nome');
+    var temItem = Array.from(nomes).some(function(el){ return el.value.trim(); });
+    if (!temItem) {
+      e.preventDefault();
+      alert('Adicione pelo menos um item ao pedido antes de enviar.');
+    }
+  });
+
+  // Começa com uma linha em branco
+  adicionarLinha();
+</script>
+{% endblock %}

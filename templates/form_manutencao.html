@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% import "macros/_ui.html" as ui %}
+{% block title %}Registrar Manutenção{% endblock %}
+{% block topbar_title %}Nova Manutenção{% endblock %}
+{% block content %}
+<div class="ph">
+  <h1><i class="fa fa-screwdriver-wrench me-2"></i>Registrar Manutenção</h1>
+  <p>Ferramenta: <strong>{{ ferramenta.label }}</strong></p>
+</div>
+<div style="max-width:560px">
+  <div class="form-card">
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="grid-2 mb-3">
+        <div>
+          <label class="form-label">Tipo de Manutenção</label>
+          <select name="tipo" class="form-select">
+            <option>Preventiva</option>
+            <option>Corretiva</option>
+            <option>Revisão</option>
+            <option>Calibração</option>
+          </select>
+        </div>
+        <div>
+          <label class="form-label">Data de Entrada</label>
+          <input type="date" name="data_entrada" class="form-control" value="{{ today }}" required>
+        </div>
+      </div>
+      <div class="grid-2 mb-3">
+        <div>
+          <label class="form-label">Retorno Previsto</label>
+          <input type="date" name="data_retorno_prev" class="form-control">
+        </div>
+        <div>
+          <label class="form-label">Custo Estimado (R$)</label>
+          <input type="number" name="custo" class="form-control" step="0.01" min="0" placeholder="0,00">
+        </div>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Responsável / Oficina</label>
+        <input type="text" name="responsavel" class="form-control" placeholder="Nome da oficina ou técnico...">
+      </div>
+      <div class="mb-4">
+        <label class="form-label">Descrição do Problema / Serviço</label>
+        <textarea name="descricao" class="form-control" rows="3" placeholder="Descreva o defeito ou serviço a ser realizado..."></textarea>
+      </div>
+      <div class="mb-4">
+        <label class="form-label">Observações</label>
+        <textarea name="observacoes" class="form-control" rows="2" placeholder="Informações adicionais..."></textarea>
+      </div>
+      {{ ui.form_buttons('ferramentas', save_label='Registrar Manutenção', save_icon='fa-wrench', mt_class='') }}
+    </form>
+  </div>
+</div>
+{% endblock %}

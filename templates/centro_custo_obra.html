@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Custo — {{ obra.nome }}{% endblock %}
+{% block topbar_title %}Centro de Custo — {{ obra.nome }}{% endblock %}
+{% block content %}
+<div class="ph">
+  <h1><i class="fa fa-coins me-2"></i>{{ obra.nome }}</h1>
+  <p>Material consumido nesta obra — total <strong>{{ total|brl }}</strong></p>
+</div>
+
+<div class="d-flex gap-2 mb-3">
+  <a href="{{ url_for('centro_custo_obra_pdf', obra_id=obra.id) }}" class="btn-ob">
+    <i class="fa fa-file-pdf me-1"></i>Baixar PDF (nota de saída)
+  </a>
+  <a href="{{ url_for('centro_custo') }}" class="btn-ob-outline ms-auto">← Voltar</a>
+</div>
+
+<div class="tcard">
+  <div class="tcard-header">
+    <div>
+      <div class="tcard-title">Saídas de material</div>
+      <div class="tcard-sub">{{ movimentos|length }} lançamento(s)</div>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table mb-0">
+      <thead>
+        <tr>
+          <th scope="col">Data</th><th scope="col">Produto</th>
+          <th scope="col">Qtd</th><th scope="col" class="text-end">Valor unit.</th>
+          <th scope="col" class="text-end">Valor total</th>
+          <th scope="col">Referência</th><th scope="col">Usuário</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in movimentos %}
+        <tr>
+          <td style="font-size:.8rem;color:var(--gray-400)">{{ m.timestamp[:16].replace('T',' ') if m.timestamp else '—' }}</td>
+          <td>{{ m.produto }}</td>
+          <td>{{ m.quantidade|float|round(2) }} {{ m.unidade or '' }}</td>
+          <td class="text-end">{{ m.valor_unit|brl }}</td>
+          <td class="text-end"><strong>{{ m.valor_total|brl }}</strong></td>
+          <td style="font-size:.8rem;color:var(--gray-400)">{{ m.referencia or '—' }}</td>
+          <td style="font-size:.8rem">{{ m.usuario or '—' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center py-4 text-muted">Nenhum material lançado nesta obra.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,299 @@
+{% extends "base.html" %}
+{% block title %}Confirmar Entrega #{{ pedido.id }}{% endblock %}
+{% block topbar_title %}Confirmar Entrega{% endblock %}
+
+{% block content %}
+<div class="ph">
+  <div class="ph-icon" style="color:var(--green)"><i class="fa fa-circle-check"></i></div>
+  <div class="ph-body">
+    <h1>Confirmar Entrega — Pedido <span style="color:var(--amber)">#{{ pedido.id }}</span></h1>
+    <p>Solicitado por <strong>{{ pedido.solicitante }}</strong>
+      {% if pedido.obra %} · {{ pedido.obra }}{% endif %}
+      · {{ pedido.itens|length }} item(s)
+    </p>
+  </div>
+  <a href="{{ url_for('pedido_detalhe', id_=pedido.id) }}" class="btn-ob-outline ms-auto">
+    <i class="fa fa-arrow-left"></i> Voltar
+  </a>
+</div>
+
+<!-- Instrução -->
+<div class="alert-strip" style="margin-bottom:18px">
+  <div class="alert-card blue">
+    <div class="alert-icon blue"><i class="fa fa-info"></i></div>
+    <div class="alert-body">
+      <div class="alert-title">Como confirmar</div>
+      <div class="alert-sub">
+        Para cada item, selecione se foi <strong>Atendido</strong> (entregue completo),
+        <strong>Parcial</strong> (entregue em menor quantidade) ou
+        <strong>Falta</strong> (não disponível). Informe o motivo quando houver pendência.
+      </div>
+    </div>
+  </div>
+</div>
+
+<form method="post" id="confirm-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  {% for item in pedido.itens %}
+  <div class="tcard" style="margin-bottom:14px" id="card-item-{{ item.id }}">
+    <div class="tcard-header">
+      <div style="display:flex;align-items:center;gap:12px">
+        <div style="width:36px;height:36px;background:var(--amber-light);border-radius:9px;
+                    display:flex;align-items:center;justify-content:center;flex-shrink:0">
+          <i class="fa fa-box" style="color:var(--amber-dark);font-size:14px"></i>
+        </div>
+        <div>
+          <div class="tcard-title">{{ item.item_nome }}</div>
+          <div class="tcard-sub">
+            Solicitado: <strong>{{ item.quantidade }} {{ item.unidade }}</strong>
+            &nbsp;·&nbsp;
+            {% set tipos_map = {'material':'Material','ferramenta':'Ferramenta','epi':'EPI','outro':'Outro'} %}
+            {{ tipos_map.get(item.tipo, item.tipo) }}
+          </div>
+        </div>
+      </div>
+      <!-- Badge de status ao vivo -->
+      <div id="badge-{{ item.id }}" class="bs bs-andamento" style="margin-left:auto">
+        Pendente
+      </div>
+    </div>
+    <div class="tcard-body">
+      <div class="grid-3" style="gap:14px;align-items:start">
+
+        <!-- Opções de status -->
+        <div>
+          <label class="form-label">Situação do item *</label>
+          <div style="display:flex;flex-direction:column;gap:8px">
+
+            <label style="display:flex;align-items:center;gap:10px;padding:10px 14px;
+                          border:1.5px solid var(--gray-200);border-radius:8px;cursor:pointer;
+                          transition:all .15s" id="opt-atendido-{{ item.id }}"
+                   onclick="selecionarStatus({{ item.id }}, 'Atendido')">
+              <input type="radio" name="status_{{ item.id }}" value="Atendido"
+                     style="accent-color:var(--green)" required
+                     onchange="selecionarStatus({{ item.id }}, 'Atendido')">
+              <span style="flex:1">
+                <strong style="color:var(--green)"><i class="fa fa-circle-check me-1"></i>Atendido</strong>
+                <div style="font-size:11.5px;color:var(--gray-400)">Entregue completo</div>
+              </span>
+            </label>
+
+            <label style="display:flex;align-items:center;gap:10px;padding:10px 14px;
+                          border:1.5px solid var(--gray-200);border-radius:8px;cursor:pointer;
+                          transition:all .15s" id="opt-parcial-{{ item.id }}"
+                   onclick="selecionarStatus({{ item.id }}, 'Parcial')">
+              <input type="radio" name="status_{{ item.id }}" value="Parcial"
+                     style="accent-color:#B77A00"
+                     onchange="selecionarStatus({{ item.id }}, 'Parcial')">
+              <span style="flex:1">
+                <strong style="color:#B77A00"><i class="fa fa-triangle-exclamation me-1"></i>Parcial</strong>
+                <div style="font-size:11.5px;color:var(--gray-400)">Entregue parcialmente</div>
+              </span>
+            </label>
+
+            <label style="display:flex;align-items:center;gap:10px;padding:10px 14px;
+                          border:1.5px solid var(--gray-200);border-radius:8px;cursor:pointer;
+                          transition:all .15s" id="opt-falta-{{ item.id }}"
+                   onclick="selecionarStatus({{ item.id }}, 'Falta')">
+              <input type="radio" name="status_{{ item.id }}" value="Falta"
+                     style="accent-color:var(--red)"
+                     onchange="selecionarStatus({{ item.id }}, 'Falta')">
+              <span style="flex:1">
+                <strong style="color:var(--red)"><i class="fa fa-times-circle me-1"></i>Falta</strong>
+                <div style="font-size:11.5px;color:var(--gray-400)">Não disponível</div>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Quantidade entregue -->
+        <div id="qtd-wrap-{{ item.id }}">
+          <label class="form-label">Qtd Entregue</label>
+          <div style="display:flex;align-items:center;gap:8px">
+            <input type="number" name="qtd_atendida_{{ item.id }}"
+                   id="qtd-{{ item.id }}"
+                   class="form-control" value="{{ item.quantidade }}"
+                   min="0" step="0.01" style="width:100px">
+            <span style="color:var(--gray-400);font-size:13px">{{ item.unidade }}</span>
+          </div>
+          <div style="font-size:11.5px;color:var(--gray-400);margin-top:4px">
+            Solicitado: {{ item.quantidade }} {{ item.unidade }}
+          </div>
+        </div>
+
+        <!-- Motivo da falta -->
+        <div id="motivo-wrap-{{ item.id }}" style="display:none">
+          <label class="form-label">Motivo da pendência *</label>
+          <select name="motivo_{{ item.id }}" id="motivo-select-{{ item.id }}"
+                  class="form-select" onchange="mostrarMotivoOutro({{ item.id }}, this.value)">
+            <option value="">— Selecione —</option>
+            <option value="Sem estoque">Sem estoque</option>
+            <option value="Item danificado">Item danificado</option>
+            <option value="Em uso por outro">Em uso por outro</option>
+            <option value="Em manutenção">Em manutenção</option>
+            <option value="Item não encontrado">Item não encontrado</option>
+            <option value="Quantidade insuficiente">Quantidade insuficiente</option>
+            <option value="Aguardando compra">Aguardando compra</option>
+            <option value="Outro">Outro (descrever)</option>
+          </select>
+          <input type="text" id="motivo-outro-{{ item.id }}"
+                 class="form-control" style="margin-top:8px;display:none"
+                 placeholder="Descreva o motivo..."
+                 oninput="sincronizarMotivo({{ item.id }})">
+        </div>
+
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+
+  <!-- Resumo live + botão de confirmação -->
+  <div class="tcard" style="margin-bottom:18px" id="resumo-card">
+    <div class="tcard-header">
+      <div class="tcard-title"><i class="fa fa-chart-pie me-1" style="color:var(--amber)"></i>Resumo da Confirmação</div>
+    </div>
+    <div class="tcard-body">
+      <div style="display:flex;gap:20px;flex-wrap:wrap;margin-bottom:14px">
+        <div style="text-align:center;padding:12px 20px;background:var(--gray-100);border-radius:10px;min-width:80px">
+          <div style="font-size:24px;font-weight:700;color:var(--green)" id="cnt-atendido">0</div>
+          <div style="font-size:11px;color:var(--gray-400)">Atendido(s)</div>
+        </div>
+        <div style="text-align:center;padding:12px 20px;background:var(--gray-100);border-radius:10px;min-width:80px">
+          <div style="font-size:24px;font-weight:700;color:#B77A00" id="cnt-parcial">0</div>
+          <div style="font-size:11px;color:var(--gray-400)">Parcial(is)</div>
+        </div>
+        <div style="text-align:center;padding:12px 20px;background:var(--gray-100);border-radius:10px;min-width:80px">
+          <div style="font-size:24px;font-weight:700;color:var(--red)" id="cnt-falta">0</div>
+          <div style="font-size:11px;color:var(--gray-400)">Falta(s)</div>
+        </div>
+        <div style="text-align:center;padding:12px 20px;background:var(--gray-100);border-radius:10px;min-width:80px">
+          <div style="font-size:24px;font-weight:700;color:var(--gray-400)" id="cnt-pendente">{{ pedido.itens|length }}</div>
+          <div style="font-size:11px;color:var(--gray-400)">Pendente(s)</div>
+        </div>
+      </div>
+      <div id="alerta-pendente" style="display:none;background:#FFF8EC;border:1px solid #FDDEA0;
+           border-radius:8px;padding:10px 14px;font-size:13px;color:#B77A00;margin-bottom:14px">
+        <i class="fa fa-triangle-exclamation me-1"></i>
+        Confirme todos os itens antes de concluir.
+      </div>
+      <div style="display:flex;gap:10px;justify-content:flex-end">
+        <a href="{{ url_for('pedido_detalhe', id_=pedido.id) }}" class="btn-ob-outline">Cancelar</a>
+        <button type="submit" class="btn-ob" id="btn-concluir" style="background:var(--green)">
+          <i class="fa fa-circle-check"></i> Concluir Entrega
+        </button>
+      </div>
+    </div>
+  </div>
+</form>
+
+<script nonce="{{ csp_nonce }}">
+  var _itemIds = {{ pedido.itens | map(attribute='id') | list | tojson }};
+  var _status  = {};   // id -> status selecionado
+
+  function selecionarStatus(id, valor) {
+    _status[id] = valor;
+
+    // Atualiza estilos das opções
+    ['Atendido','Parcial','Falta'].forEach(function(v) {
+      var el = document.getElementById('opt-' + v.toLowerCase() + '-' + id);
+      if (!el) return;
+      el.style.borderColor   = (v === valor) ? _cor(v) : 'var(--gray-200)';
+      el.style.background    = (v === valor) ? _bg(v)  : '';
+    });
+
+    // Badge
+    var badge = document.getElementById('badge-' + id);
+    badge.textContent = valor;
+    badge.className   = 'bs ' + _badgeCls(valor);
+
+    // Mostra/oculta campos extras
+    var mw = document.getElementById('motivo-wrap-' + id);
+    mw.style.display = (valor !== 'Atendido') ? 'block' : 'none';
+
+    // Para "Atendido", limpa motivo e força a quantidade completa
+    if (valor === 'Atendido') {
+      var ms = document.getElementById('motivo-select-' + id);
+      if (ms) ms.value = '';
+      var mo = document.getElementById('motivo-outro-' + id);
+      if (mo) { mo.style.display = 'none'; mo.value = ''; }
+    }
+
+    atualizarContadores();
+    checarPendentes();
+  }
+
+  function mostrarMotivoOutro(id, valor) {
+    var outro = document.getElementById('motivo-outro-' + id);
+    outro.style.display = (valor === 'Outro') ? 'block' : 'none';
+    if (valor !== 'Outro') outro.value = '';
+  }
+
+  function sincronizarMotivo(id) {
+    // Quando "Outro" digitado, reflete no select como texto
+  }
+
+  function atualizarContadores() {
+    var cnt = {Atendido:0, Parcial:0, Falta:0, Pendente:0};
+    _itemIds.forEach(function(id) {
+      var s = _status[id];
+      if (s && cnt[s] !== undefined) cnt[s]++;
+      else cnt.Pendente++;
+    });
+    document.getElementById('cnt-atendido').textContent = cnt.Atendido;
+    document.getElementById('cnt-parcial').textContent  = cnt.Parcial;
+    document.getElementById('cnt-falta').textContent    = cnt.Falta;
+    document.getElementById('cnt-pendente').textContent = cnt.Pendente;
+  }
+
+  function checarPendentes() {
+    var temPendente = _itemIds.some(function(id){ return !_status[id]; });
+    document.getElementById('alerta-pendente').style.display = temPendente ? 'block' : 'none';
+    document.getElementById('btn-concluir').disabled = temPendente;
+  }
+
+  function _cor(v) {
+    return {Atendido:'var(--green)', Parcial:'#B77A00', Falta:'var(--red)'}[v] || 'var(--amber)';
+  }
+  function _bg(v) {
+    return {Atendido:'#E8F8ED', Parcial:'#FFF8EC', Falta:'#FEE8E7'}[v] || '';
+  }
+  function _badgeCls(v) {
+    return {Atendido:'bs-concluida', Parcial:'bs-atencao', Falta:'bs-cancelada', Pendente:'bs-andamento'}[v] || 'bs-inativo';
+  }
+
+  // Validação antes de enviar
+  document.getElementById('confirm-form').addEventListener('submit', function(e) {
+    var temPendente = _itemIds.some(function(id){ return !_status[id]; });
+    if (temPendente) {
+      e.preventDefault();
+      alert('Confirme todos os itens antes de concluir.');
+      return;
+    }
+    // Verifica motivos para Parcial/Falta
+    var semMotivo = false;
+    _itemIds.forEach(function(id) {
+      if (_status[id] === 'Atendido') return;
+      var ms = document.getElementById('motivo-select-' + id);
+      if (!ms || !ms.value) { semMotivo = true; }
+      else if (ms.value === 'Outro') {
+        var mo = document.getElementById('motivo-outro-' + id);
+        if (!mo || !mo.value.trim()) { semMotivo = true; }
+        else {
+          // Copia o texto para um campo hidden com o nome correto
+          ms.value = mo.value.trim();
+        }
+      }
+    });
+    if (semMotivo) {
+      e.preventDefault();
+      alert('Informe o motivo para todos os itens com Falta ou Parcial.');
+    }
+  });
+
+  // Inicia contadores
+  atualizarContadores();
+  checarPendentes();
+  document.getElementById('btn-concluir').disabled = true;
+</script>
+{% endblock %}

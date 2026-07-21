@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Arquivos de Retirada{% endblock %}
+{% block topbar_title %}Arquivos de Retirada{% endblock %}
+{% block content %}
+
+<div class="ph">
+  <div class="ph-body">
+    <h1><i class="fa fa-file-signature me-2"></i>Arquivos de Retirada</h1>
+    <p>{{ docs|length }} documento{{ 's' if docs|length != 1 }} registrado{{ 's' if docs|length != 1 }}</p>
+  </div>
+</div>
+
+<div class="tcard">
+  <div style="overflow-x:auto">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th scope="col">Nº Documento</th>
+          <th scope="col">Ferramenta</th>
+          <th scope="col">Origem</th>
+          <th scope="col">Destino</th>
+          <th scope="col">Responsável</th>
+          <th scope="col">Data</th>
+          <th scope="col">Retorno Prev.</th>
+          <th scope="col">Emitido por</th>
+          <th scope="col">Ações</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in docs %}
+        <tr>
+          <td><span class="code">{{ d.numero }}</span></td>
+          <td style="font-weight:600">{{ d.ferramenta_label or '—' }}</td>
+          <td class="text-muted">{{ d.origem or '—' }}</td>
+          <td style="font-weight:600">{{ d.destino or '—' }}</td>
+          <td>{{ d.responsavel or '—' }}</td>
+          <td class="text-muted">{{ d.data or '—' }}</td>
+          <td class="text-muted">{{ d.data_retorno_prev or '—' }}</td>
+          <td class="text-muted">{{ d.emitido_por or '—' }}</td>
+          <td>
+            <a href="{{ url_for('documento_retirada', mov_id=d.movimentacao_id) }}"
+               class="tbl-action" title="Ver / Imprimir">
+              <i class="fa fa-print"></i>
+            </a>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="9">
+            <div class="empty-state">
+              <i class="fa fa-file-signature"></i>
+              <p>Nenhum arquivo de retirada emitido ainda.</p>
+              <a href="{{ url_for('nova_movimentacao') }}" class="btn-ob" style="margin-top:14px">
+                <i class="fa fa-plus"></i> Nova Movimentação
+              </a>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% endblock %}

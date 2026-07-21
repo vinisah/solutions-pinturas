@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Ficha EPI — {{ func.nome }}{% endblock %}
+{% block topbar_title %}Ficha de EPI — {{ func.nome }}{% endblock %}
+{% block content %}
+<div class="ph">
+  <h1><i class="fa fa-shield-halved me-2"></i>{{ func.nome }}</h1>
+  <p>Ficha de entrega de EPIs (NR-6){% if func.funcao %} — {{ func.funcao }}{% endif %}.</p>
+</div>
+
+<div class="d-flex gap-2 mb-3">
+  <a href="{{ url_for('epi_ficha_pdf', funcionario_id=func.id) }}" class="btn-ob">
+    <i class="fa fa-file-pdf me-1"></i>Baixar ficha (PDF)
+  </a>
+  <a href="{{ url_for('epi_ficha_lista') }}" class="btn-ob-outline ms-auto">← Voltar</a>
+</div>
+
+<div class="tcard">
+  <div class="tcard-header">
+    <div>
+      <div class="tcard-title">Entregas</div>
+      <div class="tcard-sub">{{ entregas|length }} entrega(s)</div>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table mb-0">
+      <thead>
+        <tr>
+          <th scope="col">Data</th><th scope="col">EPI</th>
+          <th scope="col">CA</th><th scope="col">Qtd</th>
+          <th scope="col">Referência</th><th scope="col">Entregue por</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in entregas %}
+        <tr>
+          <td style="font-size:.8rem;color:var(--gray-400)">{{ e.timestamp[:16].replace('T',' ') if e.timestamp else '—' }}</td>
+          <td>{{ e.produto }}</td>
+          <td><span class="code">{{ e.ca or '—' }}</span></td>
+          <td>{{ e.quantidade|float|round(2) }} {{ e.unidade or '' }}</td>
+          <td style="font-size:.8rem;color:var(--gray-400)">{{ e.referencia or '—' }}</td>
+          <td style="font-size:.8rem">{{ e.usuario or '—' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center py-4 text-muted">Nenhuma entrega registrada.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,44 @@
+# ─── SEGREDOS / CREDENCIAIS (NUNCA versionar) ───────────────────────
+.env
+.env.*
+.secret_key
+*.pem
+*.key
+
+# ─── DADOS REAIS (banco + uploads de clientes) ──────────────────────
+# data.db tem nomes de clientes/funcionários reais; uploads são fotos de obra.
+data.db
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.bak
+uploads/
+
+# ─── Cache / gerável ────────────────────────────────────────────────
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# ─── Logs ───────────────────────────────────────────────────────────
+*.log
+*.log.err
+
+# ─── Ferramentas / sessão local ─────────────────────────────────────
+.claude/
+.obsidian/
+graphify-out/
+
+# ─── Editor / OS ────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/

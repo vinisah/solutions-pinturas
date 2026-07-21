@@ -1,0 +1,235 @@
+{% extends "base.html" %}
+{% block title %}Pedido #{{ pedido.id }}{% endblock %}
+{% block topbar_title %}Pedido #{{ pedido.id }}{% endblock %}
+
+{% block content %}
+{% set st = pedido.status %}
+
+<!-- Header -->
+<div class="ph">
+  <div class="ph-icon" style="color:var(--amber)"><i class="fa fa-cart-shopping"></i></div>
+  <div class="ph-body">
+    <h1>Pedido <span style="color:var(--amber)">#{{ pedido.id }}</span></h1>
+    <p>Solicitado por <strong>{{ pedido.solicitante }}</strong> em {{ pedido.data_pedido }}
+      {% if pedido.obra %} · <i class="fa fa-hard-hat"></i> {{ pedido.obra }}{% endif %}
+    </p>
+  </div>
+  <div class="ms-auto" style="display:flex;gap:8px;align-items:center">
+    <!-- Status badge grande -->
+    {% if st == 'Pendente' %}
+      <span class="bs bs-orcamento" style="font-size:13px;padding:5px 14px"><i class="fa fa-clock me-1"></i>Pendente</span>
+    {% elif st == 'Em Separação' %}
+      <span class="bs bs-andamento" style="font-size:13px;padding:5px 14px"><i class="fa fa-boxes-stacked me-1"></i>Em Separação</span>
+    {% elif st == 'Concluído' %}
+      <span class="bs bs-concluida" style="font-size:13px;padding:5px 14px"><i class="fa fa-circle-check me-1"></i>Concluído</span>
+    {% elif st == 'Concluído c/ Faltas' %}
+      <span class="bs bs-atencao" style="font-size:13px;padding:5px 14px"><i class="fa fa-triangle-exclamation me-1"></i>c/ Faltas</span>
+    {% elif st == 'Não Atendido' %}
+      <span class="bs bs-cancelada" style="font-size:13px;padding:5px 14px"><i class="fa fa-circle-xmark me-1"></i>Não Atendido</span>
+    {% elif st == 'Cancelado' %}
+      <span class="bs bs-inativo" style="font-size:13px;padding:5px 14px"><i class="fa fa-ban me-1"></i>Cancelado</span>
+    {% endif %}
+    <a href="{{ url_for('pedidos') }}" class="btn-ob-outline">
+      <i class="fa fa-arrow-left"></i> Voltar
+    </a>
+  </div>
+</div>
+
+<!-- Info + Ações -->
+<div class="grid-2" style="gap:14px;margin-bottom:18px">
+  <!-- Detalhes -->
+  <div class="tcard">
+    <div class="tcard-header">
+      <div class="tcard-title"><i class="fa fa-circle-info me-1" style="color:var(--amber)"></i>Informações</div>
+    </div>
+    <div class="tcard-body">
+      <div class="grid-2" style="gap:10px">
+        <div>
+          <div style="font-size:10.5px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:.8px;margin-bottom:3px">Solicitante</div>
+          <div style="font-weight:600">{{ pedido.solicitante }}</div>
+        </div>
+        <div>
+          <div style="font-size:10.5px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:.8px;margin-bottom:3px">Obra / Destino</div>
+          <div>{{ pedido.obra or '—' }}</div>
+        </div>
+        <div>
+          <div style="font-size:10.5px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:.8px;margin-bottom:3px">Data do Pedido</div>
+          <div>{{ pedido.data_pedido }}</div>
+        </div>
+        <div>
+          <div style="font-size:10.5px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:.8px;margin-bottom:3px">Data de Conclusão</div>
+          <div>{{ pedido.data_conclusao or '—' }}</div>
+        </div>
+        {% if pedido.criado_por %}
+        <div class="col-12" style="grid-column:1/-1">
+          <div style="font-size:10.5px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:.8px;margin-bottom:3px">Criado por</div>
+          <div>{{ pedido.criado_por }}</div>
+        </div>
+        {% endif %}
+        {% if pedido.observacoes %}
+        <div style="grid-column:1/-1">
+          <div style="font-size:10.5px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:.8px;margin-bottom:3px">Observações</div>
+          <div style="font-size:13px;color:var(--gray-700);background:var(--gray-100);padding:8px 12px;border-radius:7px">{{ pedido.observacoes }}</div>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Ações -->
+  <div class="tcard">
+    <div class="tcard-header">
+      <div class="tcard-title"><i class="fa fa-bolt me-1" style="color:var(--amber)"></i>Ações</div>
+    </div>
+    <div class="tcard-body" style="display:flex;flex-direction:column;gap:10px">
+
+      {% if st == 'Pendente' %}
+      <form method="post" action="{{ url_for('pedido_iniciar', id_=pedido.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn-ob w-100" style="justify-content:center">
+          <i class="fa fa-play"></i> Iniciar Separação
+        </button>
+      </form>
+      <p style="font-size:12px;color:var(--gray-400);text-align:center">
+        Indique que os materiais estão sendo separados
+      </p>
+      {% endif %}
+
+      {% if st == 'Em Separação' %}
+      <a href="{{ url_for('pedido_concluir', id_=pedido.id) }}"
+         class="btn-ob w-100" style="justify-content:center;text-align:center">
+        <i class="fa fa-circle-check"></i> Confirmar Entrega
+      </a>
+      <p style="font-size:12px;color:var(--gray-400);text-align:center">
+        Confirme item a item o que foi entregue
+      </p>
+      {% endif %}
+
+      {% if st in ('Concluído','Concluído c/ Faltas','Não Atendido') %}
+      <div style="text-align:center;padding:10px">
+        <i class="fa fa-circle-check" style="font-size:28px;color:var(--green);margin-bottom:8px;display:block"></i>
+        <div style="font-size:13px;color:var(--gray-700);font-weight:600">Pedido finalizado</div>
+        <div style="font-size:12px;color:var(--gray-400);margin-top:4px">
+          {% if st == 'Concluído' %}Todos os itens foram entregues.
+          {% elif st == 'Concluído c/ Faltas' %}Entregue com algumas pendências.
+          {% else %}Nenhum item pôde ser atendido.{% endif %}
+        </div>
+      </div>
+      {% endif %}
+
+      {% if st not in ('Concluído','Concluído c/ Faltas','Não Atendido','Cancelado') %}
+      <div style="height:1px;background:var(--gray-200)"></div>
+      <form method="post" action="{{ url_for('pedido_cancelar', id_=pedido.id) }}"
+            onsubmit="return confirm('Cancelar pedido #{{ pedido.id }}?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn-red w-100" style="justify-content:center">
+          <i class="fa fa-ban"></i> Cancelar Pedido
+        </button>
+      </form>
+      {% endif %}
+
+      {% if st in ('Concluído','Concluído c/ Faltas','Não Atendido','Cancelado') %}
+      <div style="height:1px;background:var(--gray-200)"></div>
+      <form method="post" action="{{ url_for('excluir_pedido', id_=pedido.id) }}"
+            onsubmit="return confirm('Excluir permanentemente o pedido #{{ pedido.id }}? Esta ação não pode ser desfeita.')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn-red w-100" style="justify-content:center">
+          <i class="fa fa-trash"></i> Excluir Pedido
+        </button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Itens do pedido -->
+<div class="tcard">
+  <div class="tcard-header">
+    <div>
+      <div class="tcard-title">
+        <i class="fa fa-boxes-stacked me-1" style="color:var(--amber)"></i>
+        Itens do Pedido
+        <span style="font-size:12px;font-weight:400;color:var(--gray-400);margin-left:6px">{{ pedido.itens|length }} item(s)</span>
+      </div>
+    </div>
+  </div>
+  {% if pedido.itens %}
+  <div class="table-responsive">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th scope="col">Item</th>
+          <th scope="col">Tipo</th>
+          <th scope="col">Qtd Solicitada</th>
+          {% if st not in ('Pendente','Em Separação','Cancelado') %}
+          <th scope="col">Qtd Entregue</th>
+          <th scope="col">Status</th>
+          <th scope="col">Obs / Motivo</th>
+          {% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in pedido.itens %}
+        <tr>
+          <td style="font-weight:600">{{ item.item_nome }}</td>
+          <td>
+            {% set tipos_map = {'material':'Material','ferramenta':'Ferramenta','epi':'EPI','outro':'Outro'} %}
+            <span style="font-size:11.5px;background:var(--gray-100);padding:2px 8px;border-radius:5px;color:var(--gray-500)">
+              {{ tipos_map.get(item.tipo, item.tipo) }}
+            </span>
+          </td>
+          <td><strong>{{ item.quantidade }}</strong> {{ item.unidade }}</td>
+          {% if st not in ('Pendente','Em Separação','Cancelado') %}
+          <td>
+            {% if item.quantidade_atendida is not none %}
+              <strong>{{ item.quantidade_atendida }}</strong> {{ item.unidade }}
+            {% else %}—{% endif %}
+          </td>
+          <td>
+            {% if item.status_item == 'Atendido' %}
+              <span class="bs bs-concluida">Atendido</span>
+            {% elif item.status_item == 'Parcial' %}
+              <span class="bs bs-atencao">Parcial</span>
+            {% elif item.status_item == 'Falta' %}
+              <span class="bs bs-cancelada">Falta</span>
+            {% else %}
+              <span class="bs bs-inativo">{{ item.status_item }}</span>
+            {% endif %}
+          </td>
+          <td style="font-size:12px;color:var(--gray-500);max-width:200px">
+            {{ item.motivo_falta or '—' }}
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state"><i class="fa fa-box-open"></i><p>Nenhum item neste pedido.</p></div>
+  {% endif %}
+
+  <!-- Resumo de status (apenas para pedidos finalizados) -->
+  {% if st not in ('Pendente','Em Separação','Cancelado') %}
+  {% set atendidos = pedido.itens | selectattr('status_item','eq','Atendido') | list | length %}
+  {% set parciais  = pedido.itens | selectattr('status_item','eq','Parcial')  | list | length %}
+  {% set faltas    = pedido.itens | selectattr('status_item','eq','Falta')    | list | length %}
+  <div style="display:flex;gap:14px;padding:14px 18px;background:var(--gray-100);border-top:1px solid var(--gray-200)">
+    <div style="font-size:13px;color:var(--gray-400)">Resumo:</div>
+    <span style="font-size:13px;color:var(--green);font-weight:700">
+      <i class="fa fa-check-circle me-1"></i>{{ atendidos }} atendido(s)
+    </span>
+    {% if parciais %}
+    <span style="font-size:13px;color:#B77A00;font-weight:700">
+      <i class="fa fa-triangle-exclamation me-1"></i>{{ parciais }} parcial(is)
+    </span>
+    {% endif %}
+    {% if faltas %}
+    <span style="font-size:13px;color:var(--red);font-weight:700">
+      <i class="fa fa-times-circle me-1"></i>{{ faltas }} falta(s)
+    </span>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% import "macros/_ui.html" as ui %}
+{% block title %}Manutenções{% endblock %}
+{% block topbar_title %}Manutenção de Ferramentas{% endblock %}
+{% block content %}
+<div class="ph">
+  <h1><i class="fa fa-screwdriver-wrench me-2"></i>Manutenção</h1>
+  <p>Histórico e controle de manutenções preventivas e corretivas</p>
+</div>
+
+{% set em_manut = items | selectattr('status','equalto','Em Manutenção') | list %}
+{% set concluidas = items | selectattr('status','equalto','Concluida') | list %}
+
+<div class="d-flex gap-2 mb-3 flex-wrap">
+  <span class="bs bs-manutencao"><i class="fa fa-wrench me-1"></i>{{ em_manut|length }} Em Manutenção</span>
+  <span class="bs bs-concluida"><i class="fa fa-check me-1"></i>{{ concluidas|length }} Concluídas</span>
+  <span style="font-size:.78rem;color:var(--gray-400);align-self:center">— {{ items|length }} total</span>
+</div>
+
+<div class="tcard">
+  <div class="table-responsive">
+    <table class="table mb-0">
+      <thead>
+        <tr><th scope="col">Ferramenta</th><th scope="col">Tipo</th><th scope="col">Descrição</th><th scope="col">Entrada</th><th scope="col">Prev. Retorno</th><th scope="col">Responsável</th><th scope="col">Custo</th><th scope="col">Status</th><th scope="col"></th></tr>
+      </thead>
+      <tbody>
+        {% for m in items %}
+        <tr>
+          <td><strong>{{ m.ferramenta_label }}</strong></td>
+          <td><span class="bs bs-atencao" style="font-size:.75rem">{{ m.tipo }}</span></td>
+          <td style="font-size:.82rem;max-width:200px">{{ (m.descricao or '—')[:60] }}</td>
+          <td style="font-size:.82rem;color:var(--gray-400)">{{ m.data_entrada or '—' }}</td>
+          <td style="font-size:.82rem;color:var(--gray-400)">{{ m.data_retorno_prev or '—' }}</td>
+          <td style="font-size:.82rem">{{ m.responsavel or '—' }}</td>
+          <td style="font-size:.82rem">{% if m.custo %}R$ {{ "%.2f"|format(m.custo|float) }}{% else %}—{% endif %}</td>
+          <td>
+            <span class="bs {{ 'bs-manutencao' if m.status == 'Em Manutenção' else 'bs-concluida' }}">
+              {{ m.status }}
+            </span>
+          </td>
+          <td>
+            {% if m.status == 'Em Manutenção' %}
+            <form method="post" action="{{ url_for('concluir_manutencao', id_=m.id) }}" style="display:inline"
+                  onsubmit="return confirm('Marcar manutenção como concluída e liberar a ferramenta?')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn btn-ob-outline btn-ob-sm btn-green" title="Marcar como concluída">
+                <i class="fa fa-check me-1"></i>Concluir
+              </button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        {{ ui.empty_row(9, 'fa-screwdriver-wrench', 'Nenhuma manutenção registrada. Use o botão de manutenção na página de Ferramentas para registrar.') }}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

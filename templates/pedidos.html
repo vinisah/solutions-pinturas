@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% block title %}Pedidos{% endblock %}
+{% block topbar_title %}Pedidos de Material{% endblock %}
+
+{% block content %}
+<div class="ph">
+  <div class="ph-icon" style="color:var(--amber)"><i class="fa fa-cart-shopping"></i></div>
+  <div class="ph-body">
+    <h1>Pedidos de Material</h1>
+    <p>Gerencie solicitações de materiais e ferramentas</p>
+  </div>
+  <a href="{{ url_for('exportar_pedidos') }}" class="btn-ob-outline ms-auto" title="Exportar CSV">
+    <i class="fa fa-download"></i> Exportar
+  </a>
+  <a href="{{ url_for('novo_pedido') }}" class="btn-ob">
+    <i class="fa fa-plus"></i> Novo Pedido
+  </a>
+</div>
+
+<!-- Status tabs -->
+<div class="tcard mb-3" style="overflow:visible">
+  <div class="tcard-body" style="padding:12px 18px">
+    <div class="tab-filters" style="flex-wrap:wrap;gap:6px">
+      <a href="{{ url_for('pedidos') }}"
+         class="tab-btn {{ 'active' if not status_filtro }}">
+        Todos <span style="font-size:11px;opacity:.7">({{ contadores['Todos'] }})</span>
+      </a>
+      {% for st, label, cor in [
+          ('Pendente','Pendente','var(--amber-dark)'),
+          ('Em Separação','Em Separação','var(--blue)'),
+          ('Concluído','Concluído','var(--green)'),
+          ('Concluído c/ Faltas','c/ Faltas','#B77A00'),
+          ('Não Atendido','Não Atendido','var(--red)'),
+          ('Cancelado','Cancelado','var(--gray-400)'),
+      ] %}
+      <a href="{{ url_for('pedidos', status=st) }}"
+         class="tab-btn {{ 'active' if status_filtro == st }}"
+         style="{{ 'background:'+cor+';border-color:'+cor+';color:#fff' if status_filtro == st else '' }}">
+        {{ label }} <span style="font-size:11px;opacity:.8">({{ contadores[st] }})</span>
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+{% if pedidos %}
+<div class="tcard">
+  <div class="table-responsive">
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th scope="col">#</th>
+          <th scope="col">Solicitante</th>
+          <th scope="col">Obra / Destino</th>
+          <th scope="col">Data</th>
+          <th scope="col">Itens</th>
+          <th scope="col">Status</th>
+          <th scope="col">Ações</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in pedidos %}
+        <tr>
+          <td><span class="code">#{{ p.id }}</span></td>
+          <td>
+            <div style="font-weight:600;color:var(--gray-900)">{{ p.solicitante }}</div>
+            {% if p.criado_por and p.criado_por != p.solicitante %}
+            <div style="font-size:11px;color:var(--gray-400)">por {{ p.criado_por }}</div>
+            {% endif %}
+          </td>
+          <td>{{ p.obra or '—' }}</td>
+          <td style="white-space:nowrap">
+            <div>{{ p.data_pedido }}</div>
+            {% if p.data_conclusao %}
+            <div style="font-size:11px;color:var(--gray-400)">Concluído: {{ p.data_conclusao }}</div>
+            {% endif %}
+          </td>
+          <td>
+            <span style="font-weight:700">{{ p.total_itens or 0 }}</span>
+            {% set atend = p.itens_atendidos or 0 %}
+            {% set falta = p.itens_falta or 0 %}
+            {% if p.status not in ('Pendente','Em Separação','Cancelado') %}
+            <span style="font-size:11px;color:var(--green)"><i class="fa fa-check me-1"></i>{{ atend }}</span>
+            {% if falta %}<span style="font-size:11px;color:var(--red)"><i class="fa fa-times me-1"></i>{{ falta }}</span>{% endif %}
+            {% endif %}
+          </td>
+          <td>
+            {% set st = p.status %}
+            {% if st == 'Pendente' %}
+              <span class="bs bs-orcamento">{{ st }}</span>
+            {% elif st == 'Em Separação' %}
+              <span class="bs bs-andamento">{{ st }}</span>
+            {% elif st == 'Concluído' %}
+              <span class="bs bs-concluida">{{ st }}</span>
+            {% elif st == 'Concluído c/ Faltas' %}
+              <span class="bs bs-atencao">{{ st }}</span>
+            {% elif st == 'Não Atendido' %}
+              <span class="bs bs-cancelada">{{ st }}</span>
+            {% elif st == 'Cancelado' %}
+              <span class="bs bs-inativo">{{ st }}</span>
+            {% else %}
+              <span class="bs bs-inativo">{{ st }}</span>
+            {% endif %}
+          </td>
+          <td>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <a href="{{ url_for('pedido_detalhe', id_=p.id) }}"
+                 class="tbl-action" title="Ver detalhes" aria-label="Ver detalhes do pedido #{{ p.id }}">
+                <i class="fa fa-eye" aria-hidden="true"></i>
+              </a>
+              {% if p.status == 'Pendente' %}
+              <form method="post" action="{{ url_for('pedido_iniciar', id_=p.id) }}" style="display:inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="tbl-action" title="Iniciar separação" aria-label="Iniciar separação do pedido #{{ p.id }}"
+                        style="color:var(--blue)">
+                  <i class="fa fa-play" aria-hidden="true"></i>
+                </button>
+              </form>
+              {% endif %}
+              {% if p.status == 'Em Separação' %}
+              <a href="{{ url_for('pedido_concluir', id_=p.id) }}"
+                 class="tbl-action" title="Confirmar entrega" aria-label="Confirmar entrega do pedido #{{ p.id }}"
+                 style="color:var(--green)">
+                <i class="fa fa-circle-check" aria-hidden="true"></i>
+              </a>
+              {% endif %}
+              {% if p.status not in ('Concluído','Concluído c/ Faltas','Não Atendido','Cancelado') %}
+              <form method="post" action="{{ url_for('pedido_cancelar', id_=p.id) }}" style="display:inline"
+                    onsubmit="return confirm('Cancelar pedido #{{ p.id }}?')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="tbl-action danger" title="Cancelar" aria-label="Cancelar pedido #{{ p.id }}">
+                  <i class="fa fa-ban" aria-hidden="true"></i>
+                </button>
+              </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="tcard">
+  <div class="empty-state">
+    <i class="fa fa-cart-shopping"></i>
+    <p>Nenhum pedido encontrado{% if status_filtro %} com status "{{ status_filtro }}"{% endif %}.</p>
+    <a href="{{ url_for('novo_pedido') }}" class="btn-ob" style="margin-top:14px;display:inline-flex">
+      <i class="fa fa-plus"></i> Criar primeiro pedido
+    </a>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

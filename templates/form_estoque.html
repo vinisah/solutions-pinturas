@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% import "macros/_ui.html" as ui %}
+{% block title %}{{ acao }} Item de Estoque{% endblock %}
+{% block topbar_title %}{{ acao }} Item de Estoque{% endblock %}
+{% block content %}
+<div class="ph">
+  <h1><i class="fa fa-boxes-stacked me-2"></i>{{ acao }} Item de Estoque</h1>
+  <p>Controle de materiais e precificação</p>
+</div>
+<div class="form-card">
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="row g-3">
+      <div class="col-md-8">
+        <label class="form-label">Produto *</label>
+        <input type="text" name="produto" class="form-control" placeholder="Nome do produto"
+               value="{{ item.produto if item else '' }}" required>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Categoria</label>
+        <select name="categoria" class="form-select">
+          <option value="">Selecione...</option>
+          {% for c in ['Tinta','Massa Corrida','Primer','Verniz','Textura','Lixa','Solvente','Material','EPI','Outro'] %}
+          <option {{ 'selected' if item and item.categoria == c else '' }}>{{ c }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Unidade</label>
+        <select name="unidade" class="form-select">
+          {% for u in ['UN','Litros','Kg','Par','Pacote','Rolo','Metro'] %}
+          <option {{ 'selected' if item and item.unidade == u else '' }}>{{ u }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Quantidade</label>
+        <input type="number" name="quantidade" class="form-control" step="0.01" min="0"
+               value="{{ item.quantidade if item else '0' }}">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Estoque Mínimo</label>
+        <input type="number" name="estoque_min" class="form-control" step="0.01" min="0"
+               value="{{ item.estoque_min if item else '0' }}">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">Preço Unitário (R$)</label>
+        <input type="number" name="preco_unit" class="form-control" step="0.01" min="0"
+               value="{{ item.preco_unit if item else '0' }}">
+      </div>
+      <div class="col-md-6">
+        <label class="form-label">Fornecedor</label>
+        <input type="text" name="fornecedor" class="form-control" placeholder="Nome do fornecedor"
+               value="{{ item.fornecedor if item else '' }}">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">É EPI?</label>
+        <div style="display:flex;align-items:center;gap:8px;height:38px">
+          <input type="checkbox" name="epi" value="1" id="epi-check"
+                 {{ 'checked' if item and item.epi else '' }}>
+          <label for="epi-check" style="margin:0;cursor:pointer">Equipamento de Proteção Individual</label>
+        </div>
+      </div>
+      <div class="col-md-8">
+        <label class="form-label">CA (Certificado de Aprovação)</label>
+        <input type="text" name="ca" class="form-control"
+               placeholder="Nº do CA — obrigatório para entregar o EPI a um funcionário"
+               value="{{ item.ca if item else '' }}">
+      </div>
+      <div class="col-12">
+        <label class="form-label">Observações</label>
+        <textarea name="observacoes" class="form-control" rows="2"
+                  placeholder="Marca, especificações, etc.">{{ item.observacoes if item else '' }}</textarea>
+      </div>
+    </div>
+    {{ ui.form_buttons('estoque', style='padded') }}
+  </form>
+</div>
+{% endblock %}

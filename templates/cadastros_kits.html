@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Cadastro de Kits{% endblock %}
+{% block topbar_title %}Cadastro de Kits{% endblock %}
+{% block content %}
+
+<div class="ph">
+  <div class="ph-body">
+    <h1><i class="fa fa-box-open me-2"></i>Kits Cadastrados</h1>
+    <p>Itens são fixos após a criação — não podem ser alterados</p>
+  </div>
+  <a href="{{ url_for('cadastros_kit_novo') }}" class="btn-ob"><i class="fa fa-plus me-1"></i>Novo Kit</a>
+</div>
+
+<div class="tcard">
+  <div class="table-responsive">
+    <table class="table mb-0">
+      <thead>
+        <tr><th scope="col">Kit</th><th scope="col">Código</th><th scope="col">Itens</th>{% if current_user.role == 'admin' %}<th scope="col">Ações</th>{% endif %}</tr>
+      </thead>
+      <tbody>
+        {% for k in kits %}
+        <tr>
+          <td><strong>{{ k.nome }}</strong>{% if k.descricao %}<div style="font-size:12px;color:var(--gray-400)">{{ k.descricao }}</div>{% endif %}</td>
+          <td>{% if k.codigo %}<span class="code">{{ k.codigo }}</span>{% else %}—{% endif %}</td>
+          <td>
+            {% for it in k.itens %}<span class="bs bs-andamento" style="margin:2px">{{ it.item_nome }} ×{{ it.quantidade }}</span>{% else %}—{% endfor %}
+          </td>
+          {% if current_user.role == 'admin' %}
+          <td>
+            <form method="post" action="{{ url_for('excluir_kit', id_=k.id) }}" style="display:inline"
+                  onsubmit="return confirm('Excluir o kit {{ k.nome }}?');">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn btn-ob-outline btn-ob-sm" style="border-color:#FFCDC9;color:#CC2E26" title="Excluir">
+                <i class="fa fa-trash"></i>
+              </button>
+            </form>
+          </td>
+          {% endif %}
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="text-center py-5 text-muted">
+          <i class="fa fa-box-open fa-2x mb-2 d-block opacity-25"></i>Nenhum kit cadastrado.
+          <a href="{{ url_for('cadastros_kit_novo') }}">Criar primeiro kit</a>
+        </td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% endblock %}

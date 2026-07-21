@@ -1,0 +1,166 @@
+{#
+  Macros reutilizáveis de UI — Solutions Pinturas
+  Uso: {% import "macros/_ui.html" as ui %}
+       {{ ui.search_bar('ferramentas', filtro) }}
+#}
+
+{# ─── Barra de busca padrão ─────────────────────────────────
+   route       : nome do endpoint Flask (ex.: 'ferramentas')
+   filtro      : valor atual do filtro (string)
+   placeholder : texto do input (opcional)
+   extra_hidden: dict de inputs hidden a manter na busca (ex.: {'status': status_filtro})
+#}
+{% macro search_bar(route, filtro, placeholder='Buscar...', extra_hidden=None, max_width=200, input_size='sm', gap=1, live=None) %}
+{# live: seletor CSS do <tbody> a filtrar ao vivo (ex.: '#tbl-ferramentas tbody').
+   Quando setado, a busca filtra as linhas conforme se digita (sem recarregar);
+   sem JS, o form continua funcionando via GET ?filtro= (server-side). #}
+<form class="d-flex gap-{{ gap }}" method="get">
+  {% if extra_hidden %}
+    {% for k, v in extra_hidden.items() %}
+      {% if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}
+    {% endfor %}
+  {% endif %}
+  <input type="text" name="filtro"
+         class="form-control{% if input_size %} form-control-{{ input_size }}{% endif %}"
+         placeholder="{{ placeholder }}" value="{{ filtro or '' }}" style="max-width:{{ max_width }}px"
+         {% if live %}data-live-filter="{{ live }}"{% endif %}>
+  <button class="btn btn-ob-outline btn-ob-sm" type="submit" title="Buscar"><i class="fa fa-search"></i></button>
+  {% if filtro %}
+    <a href="{{ url_for(route) }}" class="btn btn-ob-outline btn-ob-sm" title="Limpar"><i class="fa fa-times"></i></a>
+  {% endif %}
+</form>
+{% endmacro %}
+
+
+{# ─── Linha vazia de tabela (empty state) ───────────────────
+   colspan      : nº de colunas da tabela
+   icon         : classe FontAwesome (ex.: 'fa-wrench')
+   message      : texto curto (ex.: 'Nenhuma ferramenta.')
+   create_route : endpoint para link 'Cadastrar' (opcional)
+   create_label : texto do link (default: 'Cadastrar')
+#}
+{% macro empty_row(colspan, icon, message, create_route=None, create_label='Cadastrar') %}
+<tr><td colspan="{{ colspan }}" class="text-center py-5 text-muted">
+  <i class="fa {{ icon }} fa-2x mb-2 d-block opacity-25"></i>
+  {{ message }}
+  {% if create_route %} <a href="{{ url_for(create_route) }}">{{ create_label }}</a>{% endif %}
+</td></tr>
+{% endmacro %}
+
+
+{# ─── Badge de status para Ferramenta ───────────────────────
+   status: 'Disponível' | 'Em Uso' | 'Manutenção'
+#}
+{% macro status_ferramenta(status) %}
+<span class="bs {{ 'bs-disponivel' if status=='Disponível' else ('bs-emuso' if status=='Em Uso' else 'bs-manutencao') }}">{{ status }}</span>
+{% endmacro %}
+
+
+{# ─── Badge de status para Obra ─────────────────────────────
+   status: 'Orçamento' | 'Em Andamento' | 'Concluída' | 'Cancelada'
+#}
+{% macro status_obra(status, extra_style='') %}
+<span class="bs {{ 'bs-andamento' if 'Andamento' in status else ('bs-concluida' if 'Concluída' in status else ('bs-cancelada' if 'Cancelada' in status else 'bs-orcamento')) }}"{% if extra_style %} style="{{ extra_style }}"{% endif %}>{{ status }}</span>
+{% endmacro %}
+
+
+{# ─── Par de botões Salvar / Cancelar para forms ────────────
+   cancel_route: endpoint para botão Cancelar
+   save_label  : texto do botão Salvar (default: 'Salvar')
+#}
+{#
+  Botões Salvar / Cancelar.
+  cancel_route   : nome do endpoint para Cancelar
+  cancel_kwargs  : dict de kwargs para url_for (ex.: {'id_': ferramenta.id})
+  save_label     : texto do botão (default 'Salvar')
+  save_icon      : classe FontAwesome (default 'fa-save')
+  style          : 'simple' (btn-ob/btn-ob-outline) | 'padded' (btn btn-ob px-4 + btn btn-ob-outline px-4)
+  mt_class       : classe Bootstrap de margin-top (default 'mt-4'; usar '' para nenhum)
+#}
+{% macro form_buttons(cancel_route, cancel_kwargs=None, save_label='Salvar', save_icon='fa-save', style='simple', mt_class='mt-4') %}
+{% set _kw = cancel_kwargs or {} %}
+{% set save_class  = 'btn btn-ob px-4'         if style == 'padded' else 'btn-ob' %}
+{% set cancel_class = 'btn btn-ob-outline px-4' if style == 'padded' else 'btn-ob-outline' %}
+<div class="d-flex gap-2{% if mt_class %} {{ mt_class }}{% endif %}">
+  <button type="submit" class="{{ save_class }}"><i class="fa {{ save_icon }} me-1"></i>{{ save_label }}</button>
+  <a href="{{ url_for(cancel_route, **_kw) }}" class="{{ cancel_class }}">Cancelar</a>
+</div>
+{% endmacro %}
+
+
+{# ─── Botão excluir (usa confirmarExclusao já definido em base.html) ──
+   delete_url : url para excluir (string já resolvida via url_for)
+   nome       : nome legível do item
+   pergunta   : texto do modal (ex.: 'Excluir obra?')
+   compact    : se True, só ícone; se False, ícone + texto
+#}
+{% macro delete_btn(delete_url, nome, pergunta='Excluir item?', compact=True) %}
+<button type="button" class="btn btn-ob-outline btn-ob-sm" style="border-color:#FFCDC9;color:#CC2E26"
+        onclick='confirmarExclusao({{ delete_url|tojson }},{{ nome|tojson }},{{ pergunta|tojson }})'
+        title="Excluir">
+  <i class="fa fa-trash{% if not compact %} me-1{% endif %}"></i>{% if not compact %}Excluir{% endif %}
+</button>
+{% endmacro %}
+
+
+{# ─── Flash messages ────────────────────────────────────────
+   Renderiza mensagens flash do Flask (success/error/warning/info).
+   Uso: {{ ui.flash_messages() }}
+#}
+{% macro flash_messages() %}
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% if messages %}
+    {% for category, msg in messages %}
+      {% set icon = 'circle-xmark' if category=='error' else ('triangle-exclamation' if category=='warning' else ('circle-info' if category=='info' else 'circle-check')) %}
+      <div class="flash {{ category }}"><i class="fa fa-{{ icon }}"></i>{{ msg }}</div>
+    {% endfor %}
+  {% endif %}
+{% endwith %}
+{% endmacro %}
+
+
+{# ─── Linha de formulário padrão ────────────────────────────
+   label    : texto da label
+   name     : atributo name do input
+   value    : valor atual (string)
+   type     : 'text' | 'number' | 'email' | 'date' | 'tel' (default 'text')
+   required : boolean (default False)
+   placeholder, step, min, max : opcionais
+   col_class: classe da coluna pai (ex.: 'col-md-6')
+#}
+{% macro form_row(label, name, value='', type='text', required=False, placeholder='', step='', min_val='', max_val='', col_class='col-md-6') %}
+<div class="{{ col_class }}">
+  <label class="form-label" for="f_{{ name }}">{{ label }}{% if required %} *{% endif %}</label>
+  <input type="{{ type }}" name="{{ name }}" id="f_{{ name }}" class="form-control"
+         value="{{ value }}"
+         {% if placeholder %}placeholder="{{ placeholder }}"{% endif %}
+         {% if step %}step="{{ step }}"{% endif %}
+         {% if min_val != '' %}min="{{ min_val }}"{% endif %}
+         {% if max_val != '' %}max="{{ max_val }}"{% endif %}
+         {% if required %}required aria-required="true"{% endif %}>
+</div>
+{% endmacro %}
+
+
+{# ─── Item de navegação da sidebar ──────────────────────────
+   url       : url já resolvida (use url_for fora do macro)
+   label     : texto do link
+   icon      : classe FontAwesome (ex.: 'fa-wrench')
+   active_endpoints : lista de nomes de endpoint que ativam o link
+#}
+{% macro nav_item(url, label, icon, active_endpoints) %}
+<a href="{{ url }}" class="sb-link {{ 'active' if request.endpoint in active_endpoints }}">
+  <i class="fa {{ icon }}"></i> {{ label }}
+</a>
+{% endmacro %}
+
+
+{# ─── Badge de presença online ──────────────────────────────
+   is_online  : bool — verde (online) ou cinza (offline)
+   show_label : se True, mostra texto "Online" / "Offline" ao lado do dot
+#}
+{% macro online_badge(is_online, show_label=False) %}
+<span class="online-dot {{ 'online' if is_online else 'offline' }}"
+      title="{{ 'Online agora' if is_online else 'Offline' }}"></span>
+{% if show_label %}<span class="online-label">{{ 'Online' if is_online else 'Offline' }}</span>{% endif %}
+{% endmacro %}

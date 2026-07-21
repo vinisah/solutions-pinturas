@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Centro de Custo{% endblock %}
+{% block topbar_title %}Centro de Custo de Obras{% endblock %}
+{% block content %}
+<div class="ph">
+  <h1><i class="fa fa-coins me-2"></i>Centro de Custo de Obras</h1>
+  <p>Material de estoque consumido por obra (custo = quantidade × preço no momento da saída).</p>
+</div>
+
+<div class="tcard">
+  <div class="tcard-header">
+    <div>
+      <div class="tcard-title">Custo por obra</div>
+      <div class="tcard-sub">{{ obras|length }} obra(s) com consumo — total geral {{ total_geral|brl }}</div>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table mb-0">
+      <thead>
+        <tr>
+          <th scope="col">Obra</th><th scope="col">Status</th>
+          <th scope="col">Saídas</th><th scope="col" class="text-end">Custo total</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for o in obras %}
+        <tr>
+          <td><strong>{{ o.obra_nome }}</strong></td>
+          <td><span class="bs">{{ o.obra_status or '—' }}</span></td>
+          <td>{{ o.n_movimentos }}</td>
+          <td class="text-end"><strong>{{ o.total|brl }}</strong></td>
+          <td class="text-end">
+            <a href="{{ url_for('centro_custo_obra', obra_id=o.obra_id) }}" class="btn-ob-outline">Detalhe</a>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center py-4 text-muted">
+          <i class="fa fa-coins fa-2x mb-2 d-block opacity-25"></i>
+          Nenhum material lançado em obra ainda.
+        </td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

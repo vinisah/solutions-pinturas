@@ -1,0 +1,377 @@
+{% extends "base.html" %}
+{% block title %}{{ acao }} Diário{% endblock %}
+{% block topbar_title %}{{ acao }} Diário de Obra{% endblock %}
+
+{% block extra_head %}
+<style>
+  /* Mobile-first: blocos empilhados, controles grandes p/ uso em obra. */
+  .dj-bloco { margin-bottom: 18px; }
+  .dj-bloco-titulo {
+    font-size: .8rem; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 1px; color: var(--gray-400); margin-bottom: 8px;
+    padding-bottom: 4px; border-bottom: 2px solid var(--amber);
+  }
+  .dj-linha { display: flex; gap: 6px; margin-bottom: 6px; align-items: center; flex-wrap: wrap; }
+  .dj-linha > * { flex: 1; min-width: 90px; }
+  .dj-linha .dj-rm { flex: 0 0 auto; min-width: auto; }
+  @media (max-width: 480px) {
+    .form-card { padding: 14px 10px; }
+    /* Celular: cada linha dinâmica (serviço/material/efetivo/pendência) empilha
+       os campos em coluna — sem isso viram caixinhas de ~90px ilegíveis. */
+    .dj-linha { flex-direction: column; align-items: stretch; gap: 6px; }
+    .dj-linha > * { min-width: 0 !important; width: 100% !important; max-width: none !important; }
+    .dj-linha .dj-rm { width: auto !important; align-self: flex-end; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="ph">
+  <h1><i class="fa fa-book me-2"></i>{{ acao }} Diário</h1>
+  <p>Preencha os blocos e salve — fotos são anexadas na tela do diário.</p>
+</div>
+
+<div class="form-card">
+<form method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  {# ── Bloco 1: Identificação ─────────────────────────────── #}
+  <div class="dj-bloco">
+    <div class="dj-bloco-titulo">1 · Identificação</div>
+    <div class="row g-2">
+      <div class="col-md-4">
+        <label class="form-label">Obra *</label>
+        <select name="obra_id" id="dj-obra" class="form-select" required>
+          <option value="">— selecione —</option>
+          {% for o in obras %}
+          <option value="{{ o.id }}" {{ 'selected' if item and item.obra_id == o.id }}>{{ o.nome }}{% if o.cliente %} ({{ o.cliente }}){% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label">Setor</label>
+        <select name="setor_id" id="dj-setor" class="form-select"
+                data-atual="{{ item.setor_id or '' if item else '' }}">
+          <option value="">— sem setor —</option>
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label">Equipe *</label>
+        <select name="equipe_id" class="form-select">
+          <option value="">— selecione —</option>
+          {% for e in equipes %}
+          <option value="{{ e.id }}" {{ 'selected' if item and item.equipe_id == e.id }}>{{ e.nome }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label">Data *</label>
+        <input type="date" name="data" class="form-control" required
+               value="{{ item.data if item else '' }}">
+      </div>
+      <div class="col-md-2 col-6">
+        <label class="form-label">Início</label>
+        <input type="time" name="hora_inicio" class="form-control"
+               value="{{ item.hora_inicio if item else '' }}">
+      </div>
+      <div class="col-md-2 col-6">
+        <label class="form-label">Fim</label>
+        <input type="time" name="hora_fim" class="form-control"
+               value="{{ item.hora_fim if item else '' }}">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label">Clima</label>
+        <select name="clima" class="form-select">
+          {% for c in climas %}
+          <option value="{{ c }}" {{ 'selected' if item and item.clima == c }}>{{ c or '—' }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label">Status da área</label>
+        <select name="status_area" class="form-select">
+          {% for s in status_area %}
+          <option {{ 'selected' if item and item.status_area == s }}>{{ s }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12">
+        <label class="form-label">Resumo geral</label>
+        <textarea name="resumo" class="form-control" rows="2"
+                  placeholder="Visão geral do dia (opcional)">{{ item.resumo if item else '' }}</textarea>
+      </div>
+    </div>
+  </div>
+
+  {# ── Bloco 2: Serviços executados ───────────────────────── #}
+  <div class="dj-bloco">
+    <div class="dj-bloco-titulo">2 · Serviços executados *</div>
+    <div class="dj-linha">
+      <select id="dj-cat" class="form-select">
+        <option value="">Categoria…</option>
+        {% for cat in servicos_padrao %}<option>{{ cat }}</option>{% endfor %}
+      </select>
+      <select id="dj-serv-padrao" class="form-select"><option value="">Serviço padrão…</option></select>
+      <button type="button" id="dj-add-servico" class="btn-ob-outline dj-rm"><i class="fa fa-plus"></i></button>
+    </div>
+    <div id="dj-servicos">
+      {% for s in (item.servicos if item else []) %}
+      <div class="dj-linha">
+        <input type="text" name="serv_desc" class="form-control" placeholder="Descrição do serviço" value="{{ s.descricao }}" style="flex:3">
+        <input type="text" name="serv_local" class="form-control" placeholder="Local" value="{{ s.local_especifico }}">
+        <input type="number" name="serv_pct" class="form-control" placeholder="%" min="0" max="100" value="{{ s.percentual if s.percentual is not none else '' }}" style="max-width:80px">
+        <input type="hidden" name="serv_obs" value="{{ s.observacoes }}">
+        <button type="button" class="btn-ob-outline dj-rm dj-remove"><i class="fa fa-trash"></i></button>
+      </div>
+      {% endfor %}
+    </div>
+    <button type="button" id="dj-add-servico-livre" class="btn-ob-outline btn-ob-sm mt-1"><i class="fa fa-pen me-1"></i>Serviço em texto livre</button>
+  </div>
+
+  {# ── Bloco 3: Materiais e cores ─────────────────────────── #}
+  <div class="dj-bloco">
+    <div class="dj-bloco-titulo">3 · Materiais e cores</div>
+    <div id="dj-materiais">
+      {% for m in (item.materiais if item else []) %}
+      <div class="dj-linha">
+        <input type="text" name="mat_nome" list="dl-materiais" class="form-control" placeholder="Material" value="{{ m.material }}" style="flex:2">
+        <input type="text" name="mat_qtd" class="form-control" placeholder="Qtd" value="{{ m.quantidade }}" style="max-width:90px">
+        <input type="text" name="mat_un" class="form-control" placeholder="Un." value="{{ m.unidade }}" style="max-width:80px">
+        <input type="text" name="mat_cor" list="dl-cores" class="form-control" placeholder="Cor" value="{{ m.cor }}">
+        <button type="button" class="btn-ob-outline dj-rm dj-remove"><i class="fa fa-trash"></i></button>
+      </div>
+      {% endfor %}
+    </div>
+    <button type="button" id="dj-add-material" class="btn-ob-outline btn-ob-sm mt-1"><i class="fa fa-plus me-1"></i>Adicionar material</button>
+    <datalist id="dl-materiais">{% for m in materiais_sugeridos %}<option value="{{ m }}">{% endfor %}</datalist>
+    <datalist id="dl-cores">{% for c in cores_sugeridas %}<option value="{{ c }}">{% endfor %}</datalist>
+  </div>
+
+  {# ── Bloco 4: Efetivo ───────────────────────────────────── #}
+  <div class="dj-bloco">
+    <div class="dj-bloco-titulo">4 · Efetivo presente *</div>
+    <div class="dj-linha">
+      <select id="dj-func" class="form-select">
+        <option value="">Funcionário…</option>
+        {% for f in funcionarios %}<option value="{{ f.id }}" data-funcao="{{ f.funcao or '' }}">{{ f.nome }}</option>{% endfor %}
+      </select>
+      <button type="button" id="dj-add-func" class="btn-ob-outline dj-rm"><i class="fa fa-plus"></i></button>
+    </div>
+    <div id="dj-efetivo">
+      {% for e in (item.efetivo if item else []) %}
+      <div class="dj-linha">
+        <input type="hidden" name="efe_fid" value="{{ e.funcionario_id or '' }}">
+        <input type="text" name="efe_nome" class="form-control" value="{{ e.nome }}" style="flex:2">
+        <input type="text" name="efe_funcao" class="form-control" placeholder="Função no dia" value="{{ e.funcao_dia }}">
+        <input type="time" name="efe_hi" class="form-control" value="{{ e.hora_inicio }}" style="max-width:110px">
+        <input type="time" name="efe_hf" class="form-control" value="{{ e.hora_fim }}" style="max-width:110px">
+        <button type="button" class="btn-ob-outline dj-rm dj-remove"><i class="fa fa-trash"></i></button>
+      </div>
+      {% endfor %}
+    </div>
+    <button type="button" id="dj-add-func-livre" class="btn-ob-outline btn-ob-sm mt-1"><i class="fa fa-pen me-1"></i>Nome avulso</button>
+  </div>
+
+  {# ── Bloco 5: Equipamentos ──────────────────────────────── #}
+  <div class="dj-bloco">
+    <div class="dj-bloco-titulo">5 · Equipamentos / ferramentas</div>
+    <textarea name="equipamentos" class="form-control" rows="2"
+              placeholder="Um por linha. Ex:&#10;Airless&#10;Andaime">{{ item.equipamentos if item else '' }}</textarea>
+  </div>
+
+  {# ── Bloco 6: Segurança ─────────────────────────────────── #}
+  <div class="dj-bloco">
+    <div class="dj-bloco-titulo">6 · Segurança / DDS *</div>
+    <div class="row g-2">
+      <div class="col-md-3 col-6">
+        <label class="form-label">DDS realizado? *</label>
+        <select name="dds" class="form-select" required>
+          <option value="" {{ 'selected' if not item or item.dds is none }}>— responda —</option>
+          <option value="1" {{ 'selected' if item and item.dds == 1 }}>Sim</option>
+          <option value="0" {{ 'selected' if item and item.dds == 0 }}>Não</option>
+        </select>
+      </div>
+      <div class="col-md-3 col-6">
+        <label class="form-label">Tema do DDS</label>
+        <input type="text" name="dds_tema" class="form-control" value="{{ item.dds_tema if item else '' }}">
+      </div>
+      <div class="col-md-3 col-6">
+        <label class="form-label">EPIs conferidos? *</label>
+        <select name="epis" class="form-select" required>
+          <option value="" {{ 'selected' if not item or item.epis is none }}>— responda —</option>
+          <option value="1" {{ 'selected' if item and item.epis == 1 }}>Sim</option>
+          <option value="0" {{ 'selected' if item and item.epis == 0 }}>Não</option>
+        </select>
+      </div>
+      <div class="col-md-3 col-6">
+        <label class="form-label">Área isolada/sinalizada?</label>
+        <select name="area_isolada" class="form-select">
+          <option value="0" {{ 'selected' if item and not item.area_isolada }}>Não</option>
+          <option value="1" {{ 'selected' if item and item.area_isolada }}>Sim</option>
+        </select>
+      </div>
+      <div class="col-12 d-flex flex-wrap gap-3">
+        {% for campo, rotulo in [('trabalho_altura','Trabalho em altura'),('plataforma','Plataforma aérea'),('andaime','Andaime'),('escada','Escada'),('houve_incidente','Houve incidente/acidente')] %}
+        <div class="d-flex align-items-center gap-2">
+          <input type="checkbox" name="{{ campo }}" value="1" id="chk-{{ campo }}"
+                 {{ 'checked' if item and item[campo] }}>
+          <label for="chk-{{ campo }}" style="margin:0;cursor:pointer;font-size:.85rem">{{ rotulo }}</label>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="col-12">
+        <label class="form-label">Observações de segurança</label>
+        <textarea name="obs_seguranca" class="form-control" rows="2">{{ item.obs_seguranca if item else '' }}</textarea>
+      </div>
+    </div>
+  </div>
+
+  {# ── Bloco 7: Pendências ────────────────────────────────── #}
+  <div class="dj-bloco">
+    <div class="dj-bloco-titulo">7 · Pendências / interferências *</div>
+    <div class="d-flex align-items-center gap-2 mb-2">
+      <input type="checkbox" name="sem_pendencias" value="1" id="chk-sem-pend"
+             {{ 'checked' if item and item.sem_pendencias }}>
+      <label for="chk-sem-pend" style="margin:0;cursor:pointer"><strong>Sem pendências no dia</strong></label>
+    </div>
+    <div id="dj-pendencias">
+      {% for p in (item.pendencias if item else []) %}
+      <div class="dj-linha">
+        <select name="pen_tipo" class="form-select">
+          {% for t in tipos_pendencia %}<option {{ 'selected' if p.tipo == t }}>{{ t }}</option>{% endfor %}
+        </select>
+        <input type="text" name="pen_desc" class="form-control" placeholder="Descrição *" value="{{ p.descricao }}" style="flex:2">
+        <input type="text" name="pen_resp" class="form-control" placeholder="Resp. solução" value="{{ p.responsavel_solucao }}">
+        <input type="date" name="pen_prazo" class="form-control" value="{{ p.prazo }}" style="max-width:150px">
+        <select name="pen_status" class="form-select" style="max-width:140px">
+          {% for st in ['Aberta','Em andamento','Resolvida','Cancelada'] %}
+          <option {{ 'selected' if p.status == st }}>{{ st }}</option>
+          {% endfor %}
+        </select>
+        <button type="button" class="btn-ob-outline dj-rm dj-remove"><i class="fa fa-trash"></i></button>
+      </div>
+      {% endfor %}
+    </div>
+    <button type="button" id="dj-add-pendencia" class="btn-ob-outline btn-ob-sm mt-1"><i class="fa fa-plus me-1"></i>Registrar pendência</button>
+  </div>
+
+  <div class="d-flex gap-2 mt-4 flex-wrap">
+    <button type="submit" class="btn-ob"><i class="fa fa-floppy-disk me-1"></i>Salvar {{ 'rascunho' if not item or item.status == 'Rascunho' else '' }}</button>
+    <a href="{{ url_for('diario_detalhe', id_=item.id) if (item and item.id) else url_for('diarios') }}" class="btn-ob-outline">Cancelar</a>
+  </div>
+</form>
+</div>
+
+<script nonce="{{ csp_nonce }}">
+(function () {
+  var SERVICOS = {{ servicos_padrao | tojson }};
+  var SETORES = {{ setores_por_obra | tojson }};
+
+  function el(html) {
+    var t = document.createElement('template');
+    t.innerHTML = html.trim();
+    return t.content.firstChild;
+  }
+  function bindRemove(root) {
+    root.querySelectorAll('.dj-remove').forEach(function (b) {
+      b.onclick = function () { b.closest('.dj-linha').remove(); };
+    });
+  }
+
+  // Setor depende da obra selecionada.
+  var selObra = document.getElementById('dj-obra');
+  var selSetor = document.getElementById('dj-setor');
+  function carregaSetores() {
+    var atual = selSetor.getAttribute('data-atual') || '';
+    selSetor.innerHTML = '<option value="">— sem setor —</option>';
+    (SETORES[selObra.value] || []).forEach(function (s) {
+      var o = document.createElement('option');
+      o.value = s.id; o.textContent = s.nome;
+      if (String(s.id) === atual) o.selected = true;
+      selSetor.appendChild(o);
+    });
+  }
+  selObra.addEventListener('change', carregaSetores);
+  carregaSetores();
+
+  // Serviços: categoria -> opções padrão.
+  var selCat = document.getElementById('dj-cat');
+  var selServ = document.getElementById('dj-serv-padrao');
+  selCat.addEventListener('change', function () {
+    selServ.innerHTML = '<option value="">Serviço padrão…</option>';
+    (SERVICOS[selCat.value] || []).forEach(function (s) {
+      var o = document.createElement('option');
+      o.textContent = s; selServ.appendChild(o);
+    });
+  });
+  function addServico(desc) {
+    var linha = el('<div class="dj-linha">'
+      + '<input type="text" name="serv_desc" class="form-control" placeholder="Descrição do serviço" style="flex:3">'
+      + '<input type="text" name="serv_local" class="form-control" placeholder="Local">'
+      + '<input type="number" name="serv_pct" class="form-control" placeholder="%" min="0" max="100" style="max-width:80px">'
+      + '<input type="hidden" name="serv_obs" value="">'
+      + '<button type="button" class="btn-ob-outline dj-rm dj-remove"><i class="fa fa-trash"></i></button></div>');
+    linha.querySelector('[name=serv_desc]').value = desc || '';
+    document.getElementById('dj-servicos').appendChild(linha);
+    bindRemove(linha.parentElement);
+  }
+  document.getElementById('dj-add-servico').onclick = function () {
+    if (selServ.value) addServico(selServ.value);
+  };
+  document.getElementById('dj-add-servico-livre').onclick = function () { addServico(''); };
+
+  // Materiais.
+  document.getElementById('dj-add-material').onclick = function () {
+    var linha = el('<div class="dj-linha">'
+      + '<input type="text" name="mat_nome" list="dl-materiais" class="form-control" placeholder="Material" style="flex:2">'
+      + '<input type="text" name="mat_qtd" class="form-control" placeholder="Qtd" style="max-width:90px">'
+      + '<input type="text" name="mat_un" class="form-control" placeholder="Un." style="max-width:80px">'
+      + '<input type="text" name="mat_cor" list="dl-cores" class="form-control" placeholder="Cor">'
+      + '<button type="button" class="btn-ob-outline dj-rm dj-remove"><i class="fa fa-trash"></i></button></div>');
+    document.getElementById('dj-materiais').appendChild(linha);
+    bindRemove(linha.parentElement);
+  };
+
+  // Efetivo.
+  var selFunc = document.getElementById('dj-func');
+  function addEfetivo(fid, nome, funcao) {
+    var linha = el('<div class="dj-linha">'
+      + '<input type="hidden" name="efe_fid">'
+      + '<input type="text" name="efe_nome" class="form-control" placeholder="Nome" style="flex:2">'
+      + '<input type="text" name="efe_funcao" class="form-control" placeholder="Função no dia">'
+      + '<input type="time" name="efe_hi" class="form-control" style="max-width:110px">'
+      + '<input type="time" name="efe_hf" class="form-control" style="max-width:110px">'
+      + '<button type="button" class="btn-ob-outline dj-rm dj-remove"><i class="fa fa-trash"></i></button></div>');
+    linha.querySelector('[name=efe_fid]').value = fid || '';
+    linha.querySelector('[name=efe_nome]').value = nome || '';
+    linha.querySelector('[name=efe_funcao]').value = funcao || '';
+    document.getElementById('dj-efetivo').appendChild(linha);
+    bindRemove(linha.parentElement);
+  }
+  document.getElementById('dj-add-func').onclick = function () {
+    var opt = selFunc.options[selFunc.selectedIndex];
+    if (selFunc.value) addEfetivo(selFunc.value, opt.textContent, opt.getAttribute('data-funcao'));
+  };
+  document.getElementById('dj-add-func-livre').onclick = function () { addEfetivo('', '', ''); };
+
+  // Pendências.
+  document.getElementById('dj-add-pendencia').onclick = function () {
+    var tipos = {{ tipos_pendencia | tojson }};
+    var opts = tipos.map(function (t) { return '<option>' + t + '</option>'; }).join('');
+    var linha = el('<div class="dj-linha">'
+      + '<select name="pen_tipo" class="form-select">' + opts + '</select>'
+      + '<input type="text" name="pen_desc" class="form-control" placeholder="Descrição *" style="flex:2">'
+      + '<input type="text" name="pen_resp" class="form-control" placeholder="Resp. solução">'
+      + '<input type="date" name="pen_prazo" class="form-control" style="max-width:150px">'
+      + '<select name="pen_status" class="form-select" style="max-width:140px">'
+      + '<option>Aberta</option><option>Em andamento</option><option>Resolvida</option><option>Cancelada</option></select>'
+      + '<button type="button" class="btn-ob-outline dj-rm dj-remove"><i class="fa fa-trash"></i></button></div>');
+    document.getElementById('dj-pendencias').appendChild(linha);
+    bindRemove(linha.parentElement);
+    document.getElementById('chk-sem-pend').checked = false;
+  };
+
+  bindRemove(document);
+})();
+</script>
+{% endblock %}

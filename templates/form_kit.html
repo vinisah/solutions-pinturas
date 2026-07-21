@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% import "macros/_ui.html" as ui %}
+{% block title %}{{ acao }} Kit{% endblock %}
+{% block topbar_title %}{{ acao }} Kit{% endblock %}
+{% block content %}
+<div class="ph">
+  <h1><i class="fa fa-box-open me-2"></i>{{ acao }} Kit</h1>
+  <p>Monte um conjunto de materiais do estoque</p>
+</div>
+<div class="form-card" style="max-width:900px">
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="row g-3 mb-4">
+      <div class="col-md-4">
+        <label class="form-label">Código do Kit</label>
+        <input type="text" name="codigo" class="form-control" placeholder="KIT-001" value="{{ item.codigo if item else '' }}">
+      </div>
+      <div class="col-md-8">
+        <label class="form-label">Nome do Kit *</label>
+        <input type="text" name="nome" class="form-control" placeholder="Ex: Kit Pintura Completo" value="{{ item.nome if item else '' }}" required>
+      </div>
+      <div class="col-12">
+        <label class="form-label">Descrição</label>
+        <textarea name="descricao" class="form-control" rows="2" placeholder="Finalidade ou observações do kit">{{ item.descricao if item else '' }}</textarea>
+      </div>
+    </div>
+
+    <h6 style="color:var(--ob-navy);font-weight:700;margin-bottom:12px"><i class="fa fa-boxes-stacked me-2" style="color:var(--ob-orange)"></i>Itens do Estoque</h6>
+    <div class="table-responsive tcard mb-4">
+      <table class="table table-sm mb-0">
+        <thead><tr><th scope="col">ID</th><th scope="col">Produto</th><th scope="col">Categoria</th><th scope="col">Disponível</th><th scope="col" style="width:120px">Quantidade no Kit</th></tr></thead>
+        <tbody>
+          {% for e in estoque if not e.epi %}{# EPI não entra em kit (entrega via saída avulsa, c/ funcionário+CA) #}
+          {% set cur_qty = 0 %}
+          {% if item and item.itens %}
+            {% for i in item.itens %}{% if i.item_id == e.id %}{% set cur_qty = i.quantidade %}{% endif %}{% endfor %}
+          {% endif %}
+          <tr>
+            <td><code style="color:var(--ob-orange);font-size:.75rem">E-{{ '%03d'|format(e.id) }}</code></td>
+            <td><strong>{{ e.produto }}</strong></td>
+            <td><small class="text-muted">{{ e.categoria }}</small></td>
+            <td>{{ e.quantidade|int }} {{ e.unidade }}</td>
+            <td><input type="number" name="estoque_{{ e.id }}" class="form-control form-control-sm" min="0" value="{{ cur_qty }}" placeholder="0"></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {{ ui.form_buttons('kits', save_label='Salvar Kit', style='padded', mt_class='') }}
+  </form>
+</div>
+{% endblock %}

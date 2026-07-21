@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Setores — {{ obra.nome }}{% endblock %}
+{% block topbar_title %}Setores da Obra{% endblock %}
+{% block content %}
+<div class="ph">
+  <h1><i class="fa fa-map me-2"></i>{{ obra.nome }}</h1>
+  <p>Setores/frentes da obra (usados no Diário: fachada, telhado, piso, etc.).</p>
+</div>
+
+<div class="d-flex gap-2 mb-3">
+  <a href="{{ url_for('obras') }}" class="btn-ob-outline"><i class="fa fa-arrow-left me-1"></i>Obras</a>
+  <a href="{{ url_for('diarios', obra=obra.id) }}" class="btn-ob-outline ms-auto"><i class="fa fa-book me-1"></i>Diários da obra</a>
+</div>
+
+<div class="form-card mb-3">
+  <form method="post" class="row g-2 align-items-end">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="col-md-4">
+      <label class="form-label">Novo setor *</label>
+      <input type="text" name="nome" class="form-control" required placeholder="Ex: Fachada externa">
+    </div>
+    <div class="col-md-3">
+      <label class="form-label">Status</label>
+      <select name="status" class="form-select">
+        {% for s in status_opcoes %}<option>{{ s }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-3">
+      <label class="form-label">Descrição</label>
+      <input type="text" name="descricao" class="form-control">
+    </div>
+    <div class="col-md-2">
+      <button type="submit" class="btn-ob w-100"><i class="fa fa-plus me-1"></i>Adicionar</button>
+    </div>
+  </form>
+</div>
+
+<div class="tcard">
+  <div class="tcard-header">
+    <div>
+      <div class="tcard-title">Setores</div>
+      <div class="tcard-sub">{{ setores|length }} setor(es)</div>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table mb-0">
+      <thead>
+        <tr><th scope="col">Setor</th><th scope="col">Status</th>
+            <th scope="col">Descrição</th><th scope="col" class="text-end">Ações</th></tr>
+      </thead>
+      <tbody>
+        {% for s in setores %}
+        <tr>
+          <td><strong>{{ s.nome }}</strong></td>
+          <td>{{ s.status }}</td>
+          <td>{{ s.descricao or '—' }}</td>
+          <td class="text-end">
+            <form method="post" action="{{ url_for('excluir_setor', id_=s.id) }}" style="display:inline"
+                  onsubmit="return confirm('Remover este setor?')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="obra_id" value="{{ obra.id }}">
+              <button class="btn btn-ob-outline btn-ob-sm" type="submit"><i class="fa fa-trash"></i></button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="text-center py-4 text-muted">Nenhum setor cadastrado.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

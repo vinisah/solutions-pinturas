@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% import "macros/_ui.html" as ui %}
+{% block title %}Obras{% endblock %}
+{% block topbar_title %}Obras & Projetos{% endblock %}
+{% block content %}
+<div class="ph">
+  <h1><i class="fa fa-hard-hat me-2"></i>Obras & Projetos</h1>
+  <p>Gestão de obras com acompanhamento de status e equipe</p>
+</div>
+<div class="d-flex flex-wrap gap-2 mb-3 align-items-center">
+  <div class="d-flex gap-1 flex-wrap">
+    <a href="{{ url_for('obras') }}" class="btn btn-sm {{ 'btn-ob' if not filtro else 'btn-ob-outline' }}">Todas</a>
+    {% for s in ['Orçamento','Em Andamento','Concluída','Cancelada'] %}
+    <a href="{{ url_for('obras', status=s) }}" class="btn btn-sm {{ 'btn-ob' if filtro==s else 'btn-ob-outline' }}">{{ s }}</a>
+    {% endfor %}
+  </div>
+  <a href="{{ url_for('exportar_obras') }}" class="btn-ob-outline btn-ob-sm" title="Exportar CSV"><i class="fa fa-download me-1"></i>Exportar</a>
+  <a href="{{ url_for('nova_obra') }}" class="btn btn-ob ms-auto"><i class="fa fa-plus me-1"></i>Nova Obra</a>
+</div>
+<div class="row g-3">
+  {% for item in items %}
+  <div class="col-md-6 col-lg-4">
+    <div class="tcard h-100">
+      <div style="background:linear-gradient(135deg,#1C1C1E,#2C2C2E);padding:14px 18px;border-radius:10px 10px 0 0">
+        <div class="d-flex justify-content-between align-items-start mb-1">
+          <h6 style="color:#fff;font-weight:800;margin:0;font-size:.95rem">{{ item.nome }}</h6>
+          {{ ui.status_obra(item.status, extra_style='font-size:.65rem') }}
+        </div>
+        <div style="color:rgba(255,255,255,.6);font-size:.8rem"><i class="fa fa-user me-1"></i>{{ item.cliente }}</div>
+      </div>
+      <div style="padding:14px 18px">
+        <div style="font-size:.8rem;margin-bottom:4px"><i class="fa fa-location-dot text-muted me-1"></i>{{ item.endereco or '—' }}</div>
+        <div style="font-size:.8rem;margin-bottom:4px"><i class="fa fa-calendar text-muted me-1"></i>{{ item.data_inicio or '—' }}{% if item.data_fim %} → {{ item.data_fim }}{% endif %}</div>
+        <div style="font-size:.8rem;margin-bottom:8px"><i class="fa fa-users text-muted me-1"></i>{{ item.equipe or '—' }}</div>
+        {% if item.valor %}<span class="bs bs-ok">R$ {{ "%.2f"|format(item.valor|float) }}</span>{% endif %}
+        {% if item.observacoes %}<div style="font-size:.75rem;color:#aaa;margin-top:6px">{{ item.observacoes[:60] }}</div>{% endif %}
+        <div class="mt-3 d-flex gap-2 flex-wrap">
+          <a href="{{ url_for('editar_obra', id_=item.id) }}" class="btn btn-ob-outline btn-ob-sm"><i class="fa fa-pen me-1"></i>Editar</a>
+          {% if current_user.role == 'admin' or current_user.permissions.get('diario') %}
+          <a href="{{ url_for('obra_setores', obra_id=item.id) }}" class="btn btn-ob-outline btn-ob-sm" title="Setores da obra"><i class="fa fa-map me-1"></i>Setores</a>
+          <a href="{{ url_for('diarios', obra=item.id) }}" class="btn btn-ob-outline btn-ob-sm" title="Diários da obra"><i class="fa fa-book me-1"></i>Diários</a>
+          {% endif %}
+          {{ ui.delete_btn(url_for('excluir_obra', id_=item.id), item.nome, 'Excluir obra?', compact=False) }}
+        </div>
+      </div>
+    </div>
+  </div>
+  {% else %}
+  <div class="col-12 text-center py-5 text-muted"><i class="fa fa-hard-hat fa-3x mb-3 d-block opacity-25"></i>Nenhuma obra. <a href="{{ url_for('nova_obra') }}">Cadastrar</a></div>
+  {% endfor %}
+</div>
+{% endblock %}

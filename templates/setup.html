@@ -1,0 +1,328 @@
+{% extends "base.html" %}
+{% import "macros/_ui.html" as ui %}
+{% block title %}Configurações{% endblock %}
+{% block topbar_title %}Configurações{% endblock %}
+{% block extra_head %}
+  {# Auto-refresh da página de setup a cada 30s — mantém status online atualizado #}
+  <meta http-equiv="refresh" content="30">
+{% endblock %}
+{% block content %}
+
+<div class="ph">
+  <div class="ph-body">
+    <h1><i class="fa fa-gear me-2"></i>Configurações do Sistema</h1>
+    <p>Gerenciamento de usuários, permissões e log de acesso</p>
+  </div>
+</div>
+
+<!-- Tab nav -->
+<div style="display:flex;gap:6px;margin-bottom:18px;border-bottom:2px solid var(--gray-200);padding-bottom:0;flex-wrap:wrap">
+  <button class="tab-btn active" id="tab-btn-users" onclick="showTab('users')">
+    <i class="fa fa-users me-1"></i> Usuários
+  </button>
+  <button class="tab-btn" id="tab-btn-sessions" onclick="showTab('sessions')">
+    <i class="fa fa-circle-dot me-1"></i> Sessões Ativas
+    {% if active_sessions %}<span style="background:#34C759;color:#fff;border-radius:10px;padding:1px 7px;font-size:10px;margin-left:4px;font-weight:700">{{ active_sessions|length }}</span>{% endif %}
+  </button>
+  <button class="tab-btn" id="tab-btn-pending" onclick="showTab('pending')">
+    <i class="fa fa-user-clock me-1"></i> Aguardando Aprovação
+    {% if pendentes %}<span style="background:var(--red);color:#fff;border-radius:10px;padding:1px 7px;font-size:10px;margin-left:4px;font-weight:700">{{ pendentes|length }}</span>{% endif %}
+  </button>
+  <button class="tab-btn" id="tab-btn-log" onclick="showTab('log')">
+    <i class="fa fa-list-ul me-1"></i> Log de Acesso
+  </button>
+  <button class="tab-btn" id="tab-btn-info" onclick="showTab('info')">
+    <i class="fa fa-circle-info me-1"></i> Sistema
+  </button>
+</div>
+
+<!-- Tab: Usuários -->
+<div id="tab-users">
+  <div class="tcard">
+    <div class="tcard-header">
+      <div>
+        <div class="tcard-title"><i class="fa fa-users me-2" style="color:var(--amber)"></i>Usuários do Sistema</div>
+        <div class="tcard-sub">Apenas administradores podem criar ou excluir usuários</div>
+      </div>
+      <a href="{{ url_for('novo_usuario') }}" class="btn-ob">
+        <i class="fa fa-plus"></i> Novo Usuário
+      </a>
+    </div>
+    <div style="overflow-x:auto">
+      <table class="tbl">
+        <thead>
+          <tr><th scope="col">Nome</th><th scope="col">Username</th><th scope="col">Perfil</th><th scope="col">Presença</th><th scope="col">Status</th><th scope="col">Permissões</th><th scope="col">Último Login</th><th scope="col">Ações</th></tr>
+        </thead>
+        <tbody>
+          {% for u in usuarios %}
+          <tr>
+            <td>
+              <div style="display:flex;align-items:center;gap:9px">
+                <div class="avatar">{{ u.nome[0].upper() if u.nome else '?' }}</div>
+                <span style="font-weight:600">{{ u.nome }}</span>
+              </div>
+            </td>
+            <td><span class="code">{{ u.username }}</span></td>
+            <td>
+              <span class="bs {{ 'bs-emuso' if u.role=='admin' else 'bs-andamento' }}">
+                {{ 'Admin' if u.role=='admin' else 'Usuário' }}
+              </span>
+            </td>
+            <td>
+              {{ ui.online_badge(u.id in online_ids, show_label=true) }}
+            </td>
+            <td>
+              <span class="bs {{ 'bs-ativo' if u.ativo else 'bs-inativo' }}">
+                {{ 'Ativo' if u.ativo else 'Inativo' }}
+              </span>
+            </td>
+            <td>
+              <div style="display:flex;flex-wrap:wrap;gap:3px;max-width:240px">
+                {% if u.perm_ferramentas   %}<span style="font-size:10px;background:var(--gray-100);color:var(--gray-500);padding:2px 6px;border-radius:4px">Ferramentas</span>{% endif %}
+                {% if u.perm_movimentacoes %}<span style="font-size:10px;background:var(--gray-100);color:var(--gray-500);padding:2px 6px;border-radius:4px">Movim.</span>{% endif %}
+                {% if u.perm_kits          %}<span style="font-size:10px;background:var(--gray-100);color:var(--gray-500);padding:2px 6px;border-radius:4px">Kits</span>{% endif %}
+                {% if u.perm_estoque       %}<span style="font-size:10px;background:var(--gray-100);color:var(--gray-500);padding:2px 6px;border-radius:4px">Estoque</span>{% endif %}
+                {% if u.perm_obras         %}<span style="font-size:10px;background:var(--gray-100);color:var(--gray-500);padding:2px 6px;border-radius:4px">Obras</span>{% endif %}
+                {% if u.perm_funcionarios  %}<span style="font-size:10px;background:var(--gray-100);color:var(--gray-500);padding:2px 6px;border-radius:4px">Funcionários</span>{% endif %}
+                {% if u.perm_relatorios    %}<span style="font-size:10px;background:var(--gray-100);color:var(--gray-500);padding:2px 6px;border-radius:4px">Relatórios</span>{% endif %}
+                {% if u.perm_configuracoes %}<span style="font-size:10px;background:var(--amber-light);color:var(--amber-dark);padding:2px 6px;border-radius:4px">Config.</span>{% endif %}
+              </div>
+            </td>
+            <td class="text-muted">{{ u.last_login[:16].replace('T',' ') if u.last_login else 'Nunca' }}</td>
+            <td>
+              <div style="display:flex;gap:5px">
+                <a href="{{ url_for('editar_usuario', id_=u.id) }}" class="tbl-action" title="Editar">
+                  <i class="fa fa-pen"></i>
+                </a>
+                {% if u.role != 'admin' %}
+                <button type="button" class="tbl-action danger"
+                        onclick='confirmarExclusaoUsuario({{ url_for("excluir_usuario", id_=u.id)|tojson }}, {{ u.username|tojson }})'
+                        title="Excluir">
+                  <i class="fa fa-trash"></i>
+                </button>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="8"><div class="empty-state"><i class="fa fa-users"></i><p>Nenhum usuário cadastrado</p></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Tab: Sessões Ativas -->
+<div id="tab-sessions" style="display:none">
+  <div class="tcard">
+    <div class="tcard-header">
+      <div>
+        <div class="tcard-title"><i class="fa fa-circle-dot me-2" style="color:#34C759"></i>Sessões Ativas</div>
+        <div class="tcard-sub">Cada login (browser/dispositivo) cria uma sessão. Página atualiza a cada 30s.</div>
+      </div>
+    </div>
+    <div style="overflow-x:auto">
+      <table class="tbl sessions-table">
+        <thead>
+          <tr>
+            <th scope="col">Usuário</th>
+            <th scope="col">Status</th>
+            <th scope="col">IP</th>
+            <th scope="col">Navegador</th>
+            <th scope="col">Login em</th>
+            <th scope="col">Última atividade</th>
+            <th scope="col">Ações</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in active_sessions %}
+          {% set is_current = (s.session_token == current_session_token) %}
+          {% set is_online  = (s.user_id in online_ids) %}
+          <tr class="{{ 's-current' if is_current }}">
+            <td>
+              <div style="display:flex;align-items:center;gap:9px">
+                <div class="avatar">{{ s.user_nome[0].upper() if s.user_nome else '?' }}</div>
+                <div>
+                  <div style="font-weight:600">{{ s.user_nome or '—' }}</div>
+                  <div style="font-size:11px;color:var(--gray-400)"><span class="code">{{ s.user_username or '—' }}</span></div>
+                </div>
+                {% if is_current %}<span class="s-self-tag">ESTA SESSÃO</span>{% endif %}
+              </div>
+            </td>
+            <td>{{ ui.online_badge(is_online, show_label=true) }}</td>
+            <td class="s-ip">{{ s.ip or '—' }}</td>
+            <td class="s-device">{{ (s.user_agent or '—')[:60] }}{{ '…' if s.user_agent and s.user_agent|length > 60 }}</td>
+            <td class="s-time">{{ s.created_at[:16].replace('T',' ') if s.created_at else '—' }}</td>
+            <td class="s-time">{{ s.last_seen[:16].replace('T',' ') if s.last_seen else '—' }}</td>
+            <td>
+              <form method="post" action="{{ url_for('admin_encerrar_sessao', session_id=s.id) }}"
+                    style="display:inline" onsubmit="return confirm('Encerrar esta sessão? O usuário será desconectado na próxima requisição.');">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="tbl-action danger" title="Encerrar sessão">
+                  <i class="fa fa-power-off"></i>
+                </button>
+              </form>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7"><div class="empty-state"><i class="fa fa-circle-dot"></i><p>Nenhuma sessão registrada</p></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Tab: Aguardando Aprovação -->
+<div id="tab-pending" style="display:none">
+  <div class="tcard">
+    <div class="tcard-header">
+      <div>
+        <div class="tcard-title"><i class="fa fa-user-clock me-2" style="color:var(--amber)"></i>Solicitações de Acesso</div>
+        <div class="tcard-sub">Usuários que se cadastraram e aguardam aprovação</div>
+      </div>
+    </div>
+    <div style="overflow-x:auto">
+      <table class="tbl">
+        <thead>
+          <tr><th scope="col">Nome</th><th scope="col">Username</th><th scope="col">Solicitado em</th><th scope="col">Ações</th></tr>
+        </thead>
+        <tbody>
+          {% for p in pendentes %}
+          <tr>
+            <td>
+              <div style="display:flex;align-items:center;gap:9px">
+                <div class="avatar">{{ p.nome[0].upper() if p.nome else '?' }}</div>
+                <span style="font-weight:600">{{ p.nome }}</span>
+              </div>
+            </td>
+            <td><span class="code">{{ p.username }}</span></td>
+            <td class="text-muted">{{ p.created_at[:16].replace('T',' ') if p.created_at else '—' }}</td>
+            <td>
+              <div style="display:flex;gap:5px">
+                <form method="post" action="{{ url_for('aprovar_pendente', id_=p.id) }}" style="display:inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <button type="submit" class="tbl-action" title="Aprovar" style="background:#E8F8ED;border-color:#C3F0D2;color:#1A9E3F">
+                    <i class="fa fa-check"></i>
+                  </button>
+                </form>
+                <form method="post" action="{{ url_for('rejeitar_pendente', id_=p.id) }}" style="display:inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <button type="submit" class="tbl-action danger" title="Rejeitar">
+                    <i class="fa fa-xmark"></i>
+                  </button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4"><div class="empty-state"><i class="fa fa-user-clock"></i><p>Nenhuma solicitação pendente</p></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Tab: Log de Acesso -->
+<div id="tab-log" style="display:none">
+  <div class="tcard">
+    <div class="tcard-header">
+      <div>
+        <div class="tcard-title"><i class="fa fa-list-ul me-2" style="color:var(--amber)"></i>Log de Acesso</div>
+        <div class="tcard-sub">Últimas {{ logs|length }} ações registradas</div>
+      </div>
+    </div>
+    <div style="overflow-x:auto">
+      <table class="tbl">
+        <thead>
+          <tr><th scope="col">Data/Hora</th><th scope="col">Usuário</th><th scope="col">Ação</th><th scope="col">IP</th></tr>
+        </thead>
+        <tbody>
+          {% for l in logs %}
+          <tr>
+            <td class="text-muted">{{ l.timestamp[:16].replace('T',' ') if l.timestamp else '—' }}</td>
+            <td><span class="code">{{ l.username }}</span></td>
+            <td>{{ l.acao }}</td>
+            <td class="text-muted">{{ l.ip or '—' }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4"><div class="empty-state"><i class="fa fa-list-ul"></i><p>Nenhuma ação registrada</p></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Tab: Info do Sistema -->
+<div id="tab-info" style="display:none">
+  <div class="tcard">
+    <div class="tcard-header">
+      <div class="tcard-title"><i class="fa fa-circle-info me-2" style="color:var(--amber)"></i>Informações do Sistema</div>
+    </div>
+    <div class="tcard-body">
+      <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:18px">
+        <div style="padding:16px;background:var(--gray-100);border-radius:9px">
+          <div style="font-size:10.5px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px">Sistema</div>
+          <div style="font-size:14px;font-weight:700;color:var(--gray-900)">Solutions Pinturas</div>
+          <div style="font-size:12px;color:var(--gray-400)">Logística &amp; Gestão v3</div>
+        </div>
+        <div style="padding:16px;background:var(--gray-100);border-radius:9px">
+          <div style="font-size:10.5px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px">Banco de Dados</div>
+          <div style="font-size:14px;font-weight:700;color:var(--gray-900)">SQLite</div>
+          <div style="font-size:12px;color:var(--gray-400)">Armazenamento local</div>
+        </div>
+        <div style="padding:16px;background:var(--gray-100);border-radius:9px">
+          <div style="font-size:10.5px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px">Segurança</div>
+          <div style="font-size:14px;font-weight:700;color:var(--green)">Máxima</div>
+          <div style="font-size:12px;color:var(--gray-400)">PBKDF2 · CSRF · 8h sessão · Bloqueio 5 tentativas</div>
+        </div>
+        <div style="padding:16px;background:var(--gray-100);border-radius:9px">
+          <div style="font-size:10.5px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px">Usuário Atual</div>
+          <div style="font-size:14px;font-weight:700;color:var(--gray-900)">{{ current_user.nome }}</div>
+          <div style="font-size:12px;color:var(--gray-400)">{{ current_user.username }} · {{ 'Administrador' if current_user.role=='admin' else 'Usuário' }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal exclusão usuário -->
+<div class="modal-overlay" id="del-user-modal">
+  <div class="modal-box">
+    <div class="modal-icon"><i class="fa fa-triangle-exclamation" style="color:var(--amber);font-size:28px"></i></div>
+    <div class="modal-title">Excluir usuário?</div>
+    <div class="modal-sub" id="del-user-sub">Esta ação removerá o acesso permanentemente.</div>
+    <form method="post" id="del-user-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="modal-actions">
+        <button type="button" class="btn-ob-outline"
+                onclick="document.getElementById('del-user-modal').classList.remove('open')">Cancelar</button>
+        <button type="submit" class="btn-red"><i class="fa fa-trash"></i> Excluir</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script nonce="{{ csp_nonce }}">
+function showTab(name) {
+  ['users','sessions','pending','log','info'].forEach(t => {
+    document.getElementById('tab-' + t).style.display = t === name ? '' : 'none';
+    document.getElementById('tab-btn-' + t).classList.toggle('active', t === name);
+  });
+}
+function confirmarExclusaoUsuario(url, username) {
+  document.getElementById('del-user-sub').textContent = 'O usuário "' + username + '" perderá o acesso ao sistema.';
+  document.getElementById('del-user-form').action = url;
+  document.getElementById('del-user-modal').classList.add('open');
+}
+document.getElementById('del-user-modal').addEventListener('click', function(e) {
+  if (e.target === this) this.classList.remove('open');
+});
+</script>
+{% endblock %}

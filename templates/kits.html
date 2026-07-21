@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Kits{% endblock %}
+{% block topbar_title %}Kits{% endblock %}
+{% block content %}
+
+<div class="ph">
+  <div class="ph-body">
+    <h1><i class="fa fa-box-open me-2"></i>Locação de Kits</h1>
+    <p>Retire kits para a equipe e gerencie as devoluções</p>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-md-6">
+    <a href="{{ url_for('kit_retirar') }}" class="tcard" style="display:block;text-decoration:none;padding:28px;text-align:center">
+      <div style="font-size:40px;color:var(--amber);margin-bottom:10px"><i class="fa fa-dolly"></i></div>
+      <div class="tcard-title" style="justify-content:center;font-size:18px">Retirar Kits</div>
+      <div class="tcard-sub">Dar saída de kits para um responsável</div>
+      {% if total_kits %}<div style="margin-top:10px"><span class="bs bs-ok">{{ total_kits }} kit(s) disponível(eis)</span></div>{% endif %}
+    </a>
+  </div>
+  <div class="col-md-6">
+    <a href="{{ url_for('kit_movimentacoes') }}" class="tcard" style="display:block;text-decoration:none;padding:28px;text-align:center">
+      <div style="font-size:40px;color:var(--amber);margin-bottom:10px"><i class="fa fa-right-left"></i></div>
+      <div class="tcard-title" style="justify-content:center;font-size:18px">Movimentações de Kits</div>
+      <div class="tcard-sub">Retiradas em campo e devoluções</div>
+      <div style="margin-top:10px">
+        {% if em_campo %}<span class="bs bs-emuso">{{ em_campo }} em campo</span>{% endif %}
+        {% if pendentes %}<span class="bs bs-critico" style="margin-left:6px">{{ pendentes }} aguardando aprovação</span>{% endif %}
+      </div>
+    </a>
+  </div>
+</div>
+
+{% if current_user.role == 'admin' or current_user.permissions.get('cadastros') %}
+<div style="margin-top:18px;font-size:13px;color:var(--gray-400)">
+  <i class="fa fa-circle-info me-1"></i>Kits são criados em
+  <a href="{{ url_for('cadastros_kits') }}">Central de Cadastros</a>. Após criados, os itens são fixos.
+</div>
+{% endif %}
+
+{% endblock %}

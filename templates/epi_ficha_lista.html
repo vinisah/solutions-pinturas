@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}EPIs{% endblock %}
+{% block topbar_title %}Entrega de EPIs{% endblock %}
+{% block content %}
+<div class="ph">
+  <h1><i class="fa fa-shield-halved me-2"></i>Fichas de EPI</h1>
+  <p>Funcionários que receberam EPIs. Cada saída de item EPI registra o CA e a quem foi entregue.</p>
+</div>
+
+<div class="tcard">
+  <div class="tcard-header">
+    <div>
+      <div class="tcard-title">Funcionários com entregas</div>
+      <div class="tcard-sub">{{ funcionarios|length }} funcionário(s)</div>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table mb-0">
+      <thead>
+        <tr>
+          <th scope="col">Funcionário</th><th scope="col">Função</th>
+          <th scope="col">Entregas</th><th scope="col">Última entrega</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in funcionarios %}
+        <tr>
+          <td><strong>{{ f.funcionario_nome }}</strong></td>
+          <td>{{ f.funcao or '—' }}</td>
+          <td>{{ f.n_entregas }}</td>
+          <td style="font-size:.8rem;color:var(--gray-400)">{{ f.ultima[:16].replace('T',' ') if f.ultima else '—' }}</td>
+          <td class="text-end">
+            <a href="{{ url_for('epi_ficha', funcionario_id=f.funcionario_id) }}" class="btn-ob-outline">Ver ficha</a>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center py-4 text-muted">
+          <i class="fa fa-shield-halved fa-2x mb-2 d-block opacity-25"></i>
+          Nenhuma entrega de EPI registrada ainda.
+        </td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

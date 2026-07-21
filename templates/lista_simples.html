@@ -1,0 +1,78 @@
+{# Template genérico para listas simples de catálogo (categoria, marca, ...).
+   Contexto requerido:
+     plural    : "Categorias" | "Marcas"
+     singular  : "Categoria"  | "Marca"
+     itens     : list[str]
+     endpoint  : nome do endpoint Flask atual (POST volta para ele)
+     icon      : classe FontAwesome (ex: "fa-tags", "fa-trademark")
+     voltar    : endpoint do botão Voltar (ex: "ferramentas")
+#}
+{% extends "base.html" %}
+{% block title %}{{ plural }} de Ferramenta{% endblock %}
+{% block topbar_title %}{{ plural }} de Ferramenta{% endblock %}
+{% block content %}
+<div class="ph">
+  <div class="ph-body">
+    <h1><i class="fa {{ icon }} me-2"></i>{{ plural }} de Ferramenta</h1>
+    <p>Gerencie as {{ plural|lower }} disponíveis para cadastro de ferramentas</p>
+  </div>
+</div>
+
+<div class="row g-3">
+  <div class="col-md-4">
+    <div class="tcard" style="padding:20px">
+      <div class="tcard-title mb-3"><i class="fa fa-plus me-2" style="color:var(--amber)"></i>Adicionar {{ singular }}</div>
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="acao" value="add">
+        <div class="form-group mb-3">
+          <label class="form-label">Nome da {{ singular }}</label>
+          <input type="text" name="nome" class="form-control" required>
+        </div>
+        <button type="submit" class="btn btn-ob w-100"><i class="fa fa-plus me-1"></i>Adicionar</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-md-8">
+    <div class="tcard">
+      <div class="tcard-header">
+        <div>
+          <div class="tcard-title"><i class="fa fa-list me-2" style="color:var(--amber)"></i>{{ plural }} Cadastradas</div>
+          <div class="tcard-sub">{{ itens|length }} {{ singular|lower }}(s) disponível(is)</div>
+        </div>
+        <a href="{{ url_for(voltar) }}" class="btn-ob-outline btn-ob-sm"><i class="fa fa-arrow-left me-1"></i>Voltar</a>
+      </div>
+      <div style="overflow-x:auto">
+        <table class="tbl">
+          <thead>
+            <tr><th scope="col">#</th><th scope="col">Nome</th><th scope="col" style="width:80px">Ação</th></tr>
+          </thead>
+          <tbody>
+            {% for it in itens %}
+            <tr>
+              <td style="color:var(--gray-400);font-size:.8rem">{{ loop.index }}</td>
+              <td><strong>{{ it }}</strong></td>
+              <td>
+                <form method="post" style="display:inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <input type="hidden" name="acao" value="del">
+                  <input type="hidden" name="nome" value="{{ it }}">
+                  <button type="button" class="tbl-action danger"
+                          onclick='if(confirm({{ ("Remover " ~ singular|lower ~ " " ~ it ~ "?")|tojson }})) this.form.submit()'
+                          title="Remover">
+                    <i class="fa fa-trash"></i>
+                  </button>
+                </form>
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3"><div class="empty-state"><i class="fa {{ icon }}"></i><p>Nenhuma {{ singular|lower }} cadastrada</p></div></td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

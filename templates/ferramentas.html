@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+{% import "macros/_ui.html" as ui %}
+{% block title %}Ferramentas{% endblock %}
+{% block topbar_title %}Ferramentas{% endblock %}
+{% block content %}
+<div class="ph">
+  <h1><i class="fa fa-wrench me-2"></i>Ferramentas</h1>
+  <p>Numeração automática por tipo · Componentes, movimentações e manutenção integrados</p>
+</div>
+<div class="d-flex flex-wrap gap-2 mb-3 align-items-center">
+  <div class="d-flex gap-1 flex-wrap">
+    <a href="{{ url_for('ferramentas') }}" class="btn btn-sm {{ 'btn-ob' if not status_filtro else 'btn-ob-outline' }}">Todas</a>
+    {% for s in ['Disponível','Em Uso','Manutenção'] %}
+    <a href="{{ url_for('ferramentas', status=s) }}" class="btn btn-sm {{ 'btn-ob' if status_filtro==s else 'btn-ob-outline' }}">{{ s }}</a>
+    {% endfor %}
+  </div>
+  {{ ui.search_bar('ferramentas', filtro, placeholder='Filtrar: tipo, nº, local...', extra_hidden={'status': status_filtro}, live='#tbl-ferramentas tbody') }}
+  <a href="{{ url_for('exportar_ferramentas') }}" class="btn-ob-outline btn-ob-sm" title="Exportar CSV">
+    <i class="fa fa-download me-1"></i>Exportar
+  </a>
+  <a href="{{ url_for('categorias_ferramenta') }}" class="btn btn-ob-outline btn-ob-sm" title="Gerenciar Categorias">
+    <i class="fa fa-tags me-1"></i>Categorias
+  </a>
+  <a href="{{ url_for('marcas_ferramenta') }}" class="btn btn-ob-outline btn-ob-sm" title="Gerenciar Marcas">
+    <i class="fa fa-trademark me-1"></i>Marcas
+  </a>
+  <a href="{{ url_for('nova_ferramenta') }}" class="btn btn-ob btn-sm ms-auto">
+    <i class="fa fa-plus me-1"></i>Nova Ferramenta
+  </a>
+</div>
+
+{% set disp = items | selectattr('status','equalto','Disponível') | list | length %}
+{% set uso  = items | selectattr('status','equalto','Em Uso')     | list | length %}
+{% set man  = items | selectattr('status','equalto','Manutenção') | list | length %}
+<div class="d-flex gap-2 mb-3 flex-wrap">
+  <span class="bs bs-disponivel"><i class="fa fa-check me-1"></i>{{ disp }} Disponíveis</span>
+  <span class="bs bs-emuso"><i class="fa fa-rotate me-1"></i>{{ uso }} Em Uso</span>
+  <span class="bs bs-manutencao"><i class="fa fa-wrench me-1"></i>{{ man }} Manutenção</span>
+  <span style="font-size:.78rem;color:var(--gray-400);align-self:center">— {{ items|length }} total</span>
+</div>
+
+<div class="tcard">
+  <div class="table-responsive">
+    <table class="table mb-0" id="tbl-ferramentas">
+      <thead>
+        <tr><th scope="col">Identificação</th><th scope="col">Marca</th><th scope="col">Status</th><th scope="col">Local</th><th scope="col">Responsável</th><th scope="col">Obs.</th><th scope="col">Ações</th></tr>
+      </thead>
+      <tbody>
+        {% set cur_tipo = namespace(v='') %}
+        {% for f in items %}
+        {% if f.tipo != cur_tipo.v %}
+        {% set cur_tipo.v = f.tipo %}
+        <tr style="background:var(--gray-100)" data-group-header>
+          <td colspan="7" style="font-size:.75rem;font-weight:700;color:var(--gray-900);text-transform:uppercase;letter-spacing:.5px;padding:7px 13px">
+            <i class="fa fa-tag me-1" style="color:var(--amber)"></i>{{ f.tipo }}
+          </td>
+        </tr>
+        {% endif %}
+        <tr>
+          <td style="font-weight:700;color:var(--gray-900)">{{ f.label }}</td>
+          <td style="font-size:.85rem;color:var(--gray-400)">{{ f.marca or '—' }}</td>
+          <td>
+            {{ ui.status_ferramenta(f.status) }}
+            {% if f.id in pendencias %}<span class="bs" style="background:#FEE2E2;color:#B91C1C;margin-left:4px">não devolvida</span>{% endif %}
+          </td>
+          <td style="font-size:.85rem;color:var(--gray-400)"><i class="fa fa-location-dot me-1"></i>{{ f.local }}</td>
+          <td style="font-size:.85rem">{{ f.responsavel_nome or '—' }}</td>
+          <td style="font-size:.8rem;color:var(--gray-500)">{{ (f.observacoes or '')[:35] or '—' }}</td>
+          <td>
+            <div class="d-flex gap-1 flex-wrap">
+              <a href="{{ url_for('editar_ferramenta', id_=f.id) }}" class="btn btn-ob-outline btn-ob-sm" title="Editar" aria-label="Editar {{ f.label }}"><i class="fa fa-pen" aria-hidden="true"></i></a>
+              <a href="{{ url_for('ver_componentes', id_=f.id) }}" class="btn btn-ob btn-ob-sm" title="Componentes" aria-label="Componentes de {{ f.label }}"><i class="fa fa-puzzle-piece" aria-hidden="true"></i></a>
+              <a href="{{ url_for('nova_movimentacao') }}" class="btn btn-ob-outline btn-ob-sm" title="Movimentar" aria-label="Movimentar ferramentas"><i class="fa fa-arrows-left-right" aria-hidden="true"></i></a>
+              <a href="{{ url_for('nova_manutencao', id_=f.id) }}" class="btn btn-ob-outline btn-ob-sm"
+                 title="{{ 'Devolva antes de enviar à manutenção' if f.status=='Em Uso' else 'Registrar Manutenção' }}"
+                 aria-label="Registrar manutenção de {{ f.label }}"
+                 style="{% if f.status in ['Manutenção','Em Uso'] %}opacity:.4;pointer-events:none{% endif %}">
+                <i class="fa fa-screwdriver-wrench" aria-hidden="true"></i>
+              </a>
+              <button type="button" class="btn btn-ob-outline btn-ob-sm" title="Ver Histórico" aria-label="Histórico de {{ f.label }}"
+                      onclick='verHistorico({{ f.id }}, {{ f.label|tojson }})'>
+                <i class="fa fa-clock-rotate-left" aria-hidden="true"></i>
+              </button>
+              {% if f.status == 'Em Uso' %}
+                {% if f.id in pendencias %}
+                <form method="post" action="{{ url_for('ferramenta_nao_devolvida', id_=f.id) }}" style="display:inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <input type="hidden" name="valor" value="0">
+                  <button type="submit" class="btn btn-ob-outline btn-ob-sm" title="Remover pendência" aria-label="Remover pendência"><i class="fa fa-rotate-left"></i></button>
+                </form>
+                {% else %}
+                <form method="post" action="{{ url_for('ferramenta_nao_devolvida', id_=f.id) }}" style="display:inline"
+                      onsubmit="return confirm('Registrar esta ferramenta como NÃO devolvida?')">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <input type="hidden" name="valor" value="1">
+                  <button type="submit" class="btn btn-ob-outline btn-ob-sm" title="Marcar não devolvida" aria-label="Marcar não devolvida" style="color:#CC2E26"><i class="fa fa-triangle-exclamation"></i></button>
+                </form>
+                {% endif %}
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        {{ ui.empty_row(7, 'fa-wrench', 'Nenhuma ferramenta.', 'nova_ferramenta') }}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Modal de Histórico -->
+<div class="modal-overlay" id="hist-modal" role="dialog" aria-modal="true" aria-labelledby="hist-title">
+  <div class="modal-box" style="max-width:640px;width:95%">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
+      <div>
+        <div class="modal-title" id="hist-title">Histórico</div>
+        <div style="font-size:12px;color:var(--gray-400)">Movimentações e manutenções</div>
+      </div>
+      <button onclick="document.getElementById('hist-modal').classList.remove('open')" aria-label="Fechar histórico"
+              style="background:none;border:none;cursor:pointer;font-size:18px;color:var(--gray-400)"><i class="fa fa-times" aria-hidden="true"></i></button>
+    </div>
+    <div id="hist-content" style="max-height:380px;overflow-y:auto">
+      <div style="text-align:center;padding:20px;color:var(--gray-400)"><i class="fa fa-spinner fa-spin"></i> Carregando...</div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+{% block extra_js %}
+<script nonce="{{ csp_nonce }}">
+function esc(s) {
+  // Escapa HTML de dados dinâmicos antes de concatenar em innerHTML
+  return String(s).replace(/[&<>"']/g, function(c) {
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  });
+}
+function verHistorico(ferraId, ferraLabel) {
+  document.getElementById('hist-title').textContent = 'Histórico — ' + ferraLabel;
+  document.getElementById('hist-content').innerHTML = '<div style="text-align:center;padding:20px;color:var(--gray-400)"><i class="fa fa-spinner fa-spin"></i> Carregando...</div>';
+  document.getElementById('hist-modal').classList.add('open');
+  fetch('/api/ferramenta/' + ferraId + '/historico')
+    .then(r => r.json())
+    .then(function(data) {
+      if (!data.length) {
+        document.getElementById('hist-content').innerHTML = '<div style="text-align:center;padding:24px;color:var(--gray-400)"><i class="fa fa-clock-rotate-left" style="font-size:24px;opacity:.3;display:block;margin-bottom:8px"></i>Nenhum histórico registrado.</div>';
+        return;
+      }
+      let html = '<table style="width:100%;border-collapse:collapse;font-size:13px">'
+        + '<thead><tr style="background:#f2f2f7"><th style="padding:8px 12px;text-align:left;font-size:10.5px;font-weight:700;color:#8e8e93;text-transform:uppercase;letter-spacing:.8px">Tipo</th>'
+        + '<th style="padding:8px 12px;text-align:left;font-size:10.5px;font-weight:700;color:#8e8e93;text-transform:uppercase;letter-spacing:.8px">Data</th>'
+        + '<th style="padding:8px 12px;text-align:left;font-size:10.5px;font-weight:700;color:#8e8e93;text-transform:uppercase;letter-spacing:.8px">Destino/Descrição</th>'
+        + '<th style="padding:8px 12px;text-align:left;font-size:10.5px;font-weight:700;color:#8e8e93;text-transform:uppercase;letter-spacing:.8px">Status</th></tr></thead><tbody>';
+      data.forEach(function(r, i) {
+        const bg = i % 2 === 0 ? '#fff' : '#fafafa';
+        const isMov = r.tipo_reg === 'Movimentação';
+        const tipo_badge = isMov
+          ? '<span style="background:#E5F1FF;color:#0055CC;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600">↔ Mov.</span>'
+          : '<span style="background:#FEE8E7;color:#CC2E26;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600">Manut.</span>';
+        html += '<tr style="background:' + bg + ';border-bottom:1px solid #E5E5EA">'
+          + '<td style="padding:10px 12px">' + tipo_badge + '</td>'
+          + '<td style="padding:10px 12px;color:#8e8e93;font-size:12px">' + esc(r.data_ref || '—') + '</td>'
+          + '<td style="padding:10px 12px">' + esc(r.destino || r.descricao_tipo || '—') + '</td>'
+          + '<td style="padding:10px 12px"><span style="font-size:11px;font-weight:600;color:' + (r.status==='Ativa'||r.status==='Em Manutenção'?'#0055CC':'#1A9E3F') + '">' + esc(r.status||'—') + '</span></td>'
+          + '</tr>';
+      });
+      html += '</tbody></table>';
+      document.getElementById('hist-content').innerHTML = html;
+    })
+    .catch(function() {
+      document.getElementById('hist-content').innerHTML = '<div style="text-align:center;padding:20px;color:#CC2E26">Erro ao carregar histórico.</div>';
+    });
+}
+document.getElementById('hist-modal').addEventListener('click', function(e) {
+  if (e.target === this) this.classList.remove('open');
+});
+</script>
+{% endblock %}

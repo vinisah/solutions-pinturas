@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% block title %}Nova Movimentação{% endblock %}
+{% block topbar_title %}Nova Movimentação{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1><i class="fa fa-arrows-left-right me-2"></i>Nova Movimentação</h1>
+  <p>Registrar transferência de ferramenta entre locais</p>
+  <span class="splash">↔️</span>
+</div>
+
+<div class="form-card">
+  <form method="post" id="form-mov">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="form_token" value="{{ form_token }}">
+    <div class="row g-3">
+
+      <div class="col-12">
+        <label class="form-label">Ferramentas *</label>
+        <div style="font-size:12px;color:var(--gray-400);margin-bottom:8px">A origem de cada ferramenta é o local atual dela. Use "+ Adicionar" para retirar mais de uma.</div>
+        <div id="fer-rows">
+          <div class="fer-row" style="display:flex;gap:8px;margin-bottom:8px">
+            <select name="ferramenta_ids" class="form-select js-searchable" data-placeholder="Digite: lixadeira, 9, depósito...">
+              <option value="">— Selecione a ferramenta —</option>
+              {% for f in ferramentas %}
+              <option value="{{ f.id }}" {{ 'disabled' if f.status == 'Manutenção' }}>
+                {{ f.label }} — {{ f.local }}{% if f.status != 'Disponível' %} ({{ f.status }}){% endif %}
+              </option>
+              {% endfor %}
+            </select>
+            <button type="button" class="btn-ob-outline fer-remove" title="Remover">&#10005;</button>
+          </div>
+        </div>
+        <template id="fer-row-tpl">
+          <div class="fer-row" style="display:flex;gap:8px;margin-bottom:8px">
+            <select name="ferramenta_ids" class="form-select js-searchable" data-placeholder="Digite: lixadeira, 9, depósito...">
+              <option value="">— Selecione a ferramenta —</option>
+              {% for f in ferramentas %}
+              <option value="{{ f.id }}" {{ 'disabled' if f.status == 'Manutenção' }}>
+                {{ f.label }} — {{ f.local }}{% if f.status != 'Disponível' %} ({{ f.status }}){% endif %}
+              </option>
+              {% endfor %}
+            </select>
+            <button type="button" class="btn-ob-outline fer-remove" title="Remover">&#10005;</button>
+          </div>
+        </template>
+        <button type="button" id="fer-add" class="btn-ob-outline">
+          <i class="fa fa-plus me-1"></i>Adicionar ferramenta
+        </button>
+      </div>
+
+      <div class="col-md-6">
+        <label class="form-label">Destino *</label>
+        <select name="destino" class="form-select" required>
+          <option value="">— Selecione o destino —</option>
+          {% for loc in locais %}
+          <option value="{{ loc }}">{{ loc }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="col-md-6">
+        <label class="form-label">Responsável *</label>
+        {% if is_priv %}
+        <select name="responsavel_id" class="form-select" required>
+          <option value="">— Selecione o responsável —</option>
+          {% for f in funcionarios %}
+          <option value="{{ f.id }}">{{ f.nome }} — {{ f.funcao }}</option>
+          {% endfor %}
+        </select>
+        {% else %}
+          {% if proprio_func %}
+          <input type="text" class="form-control" value="{{ proprio_func.nome }}" disabled>
+          <input type="hidden" name="responsavel_id" value="{{ proprio_func.id }}">
+          <div style="font-size:11px;color:var(--gray-400);margin-top:4px">Você só pode movimentar no seu próprio nome.</div>
+          {% else %}
+          <div class="flash error"><i class="fa fa-circle-xmark"></i>Seu usuário não está vinculado a um funcionário. Contate o administrador.</div>
+          {% endif %}
+        {% endif %}
+      </div>
+
+      <div class="col-md-6">
+        <label class="form-label">Data da Movimentação *</label>
+        <input type="date" name="data" class="form-control" value="{{ hoje }}" required>
+      </div>
+
+      <div class="col-md-6">
+        <label class="form-label">Data Prevista de Retorno</label>
+        <input type="date" name="data_retorno" class="form-control">
+      </div>
+
+      <div class="col-md-6">
+        <label class="form-label">Motivo / Observação</label>
+        <input type="text" name="motivo" class="form-control" placeholder="Ex: Obra nova, manutenção concluída...">
+      </div>
+
+    </div>
+
+    <div class="d-flex gap-2 mt-4">
+      <button type="submit" class="btn btn-gold px-4"><i class="fa fa-save me-1"></i>Registrar Movimentação</button>
+      <a href="{{ url_for('movimentacoes') }}" class="btn btn-outline-secondary px-4">Cancelar</a>
+    </div>
+  </form>
+</div>
+
+{% block extra_js %}
+<script nonce="{{ csp_nonce }}">
+  const rows = document.getElementById('fer-rows');
+  const tpl  = document.getElementById('fer-row-tpl');
+
+  // Guard contra cliques múltiplos: clone de select grande causa reflow lento
+  // e cada clique na janela de lag criaria uma linha extra.
+  let adding = false;
+  document.getElementById('fer-add').addEventListener('click', function() {
+    if (adding) return;
+    adding = true;
+    this.disabled = true;
+    rows.appendChild(tpl.content.cloneNode(true));
+    // Transforma o select recém-clonado em combobox pesquisável.
+    if (window.enhanceSearchable) window.enhanceSearchable(rows.lastElementChild);
+    const btn = this;
+    requestAnimationFrame(function() {
+      adding = false;
+      btn.disabled = false;
+    });
+  });
+
+  rows.addEventListener('click', function(e) {
+    const btn = e.target.closest('.fer-remove');
+    if (!btn) return;
+    const row = btn.closest('.fer-row');
+    if (rows.querySelectorAll('.fer-row').length > 1) {
+      row.remove();
+    } else {
+      const s = row.querySelector('select');
+      s.value = '';
+      s.dispatchEvent(new Event('change'));   // sincroniza o campo do combobox
+    }
+  });
+
+  document.getElementById('form-mov').addEventListener('submit', function(e) {
+    const valores = Array.from(rows.querySelectorAll('select[name="ferramenta_ids"]'))
+      .map(s => s.value).filter(v => v);
+    if (!valores.length) {
+      e.preventDefault();
+      alert('Selecione ao menos uma ferramenta.');
+      return;
+    }
+    if (new Set(valores).size !== valores.length) {
+      e.preventDefault();
+      alert('Ferramenta repetida — cada linha deve ter uma ferramenta diferente.');
+    }
+  });
+</script>
+{% endblock %}
+{% endblock %}

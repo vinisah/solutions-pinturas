@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Pendências de Obra{% endblock %}
+{% block topbar_title %}Pendências abertas{% endblock %}
+{% block content %}
+<div class="ph">
+  <h1><i class="fa fa-triangle-exclamation me-2"></i>Pendências abertas</h1>
+  <p>Pendências e interferências registradas nos diários, ainda não resolvidas.</p>
+</div>
+
+<div class="d-flex gap-2 mb-3">
+  <a href="{{ url_for('diarios') }}" class="btn-ob-outline"><i class="fa fa-arrow-left me-1"></i>Diários</a>
+  <form method="get" class="d-flex gap-1 ms-auto">
+    <select name="obra" class="form-select form-select-sm" style="max-width:240px">
+      <option value="">Todas as obras</option>
+      {% for o in obras %}<option value="{{ o.id }}" {{ 'selected' if obra_sel == o.id }}>{{ o.nome }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-ob-outline btn-ob-sm" type="submit"><i class="fa fa-search"></i></button>
+  </form>
+</div>
+
+<div class="tcard">
+  <div class="tcard-header">
+    <div>
+      <div class="tcard-title">Pendências</div>
+      <div class="tcard-sub">{{ items|length }} aberta(s)</div>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table mb-0">
+      <thead>
+        <tr>
+          <th scope="col">Data</th><th scope="col">Obra</th><th scope="col">Diário</th>
+          <th scope="col">Tipo</th><th scope="col">Descrição</th>
+          <th scope="col">Resp. solução</th><th scope="col">Prazo</th><th scope="col">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in items %}
+        <tr>
+          <td>{{ p.diario_data | data_br }}</td>
+          <td>{{ p.obra_nome }}</td>
+          <td><a href="{{ url_for('diario_detalhe', id_=p.diario_id) }}"><span class="code">{{ p.diario_numero }}</span></a></td>
+          <td>{{ p.tipo }}</td>
+          <td>{{ p.descricao }}</td>
+          <td>{{ p.responsavel_solucao or '—' }}</td>
+          <td>{{ p.prazo | data_br if p.prazo else '—' }}</td>
+          <td>{{ p.status }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="text-center py-4 text-muted">Nenhuma pendência aberta. 🎉</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

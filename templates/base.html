@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <!-- Tema: inicializa antes do CSS para evitar flash -->
+  <script nonce="{{ csp_nonce }}">
+    (function(){
+      var t = localStorage.getItem('sp-theme');
+      if (!t && window.matchMedia('(prefers-color-scheme: dark)').matches) t = 'dark';
+      if (t === 'dark') document.documentElement.setAttribute('data-theme','dark');
+    })();
+  </script>
+  <title>{% block title %}Solutions Pinturas{% endblock %} | Logística</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/favicon.png') }}?v=3">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/favicon.png') }}?v=3">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}?v={{ asset_v }}">
+  {% block extra_head %}{% endblock %}
+</head>
+<body>
+<a href="#main" class="skip-link">Ir para o conteúdo</a>
+
+<!-- SIDEBAR -->
+<aside class="sidebar">
+  <div class="sb-brand">
+    <a href="{{ url_for('dashboard') }}" style="display:block;width:100%">
+      <img src="{{ url_for('static', filename='img/logo-preta.jpg') }}"
+           alt="Solutions Pinturas" class="sb-brand-img">
+    </a>
+  </div>
+
+  <nav class="sb-nav" id="sbNav">
+    {% set ep = request.endpoint %}
+    {# União de endpoints por grupo — abre sozinho o grupo da página atual.
+       Cada endpoint pertence a UM grupo só (senão dois abririam no load). #}
+    {% set g_oper = ['ferramentas','nova_ferramenta','editar_ferramenta','componentes','novo_componente','editar_componente','manutencoes','nova_manutencao','movimentacoes','nova_movimentacao','devolver_lote','kits','novo_kit','editar_kit','saida_kit','kit_retirar','kit_movimentacoes','kit_devolver','kit_aprovar','pedidos','novo_pedido','pedido_detalhe','pedido_concluir'] %}
+    {% set g_estoque = ['estoque','novo_estoque','editar_estoque','estoque_saida','estoque_entrada','estoque_historico'] %}
+    {% set g_obras = ['obras','nova_obra','editar_obra','centro_custo','centro_custo_obra','diarios','novo_diario','diario_detalhe','editar_diario','diario_pendencias','clientes','novo_cliente','editar_cliente','equipes','nova_equipe','editar_equipe','obra_setores'] %}
+    {% set g_equipe = ['funcionarios','novo_funcionario','editar_funcionario','analise_funcionarios','epi_ficha_lista','epi_ficha','cadastros'] %}
+    {% set g_sistema = ['relatorios','documentos','relatorio_kit','documento_retirada','setup','novo_usuario','editar_usuario'] %}
+
+    <!-- Dashboard: fixo no topo, fora dos grupos -->
+    <a href="{{ url_for('dashboard') }}" class="sb-link sb-top {{ 'active' if ep=='dashboard' }}">
+      <i class="fa fa-gauge-high"></i> Dashboard
+    </a>
+
+    <!-- Gestão de Operação -->
+    <div class="sb-group {{ 'open' if ep in g_oper }}">
+      <button type="button" class="sb-group-head">
+        <i class="fa fa-screwdriver-wrench"></i><span>Gestão de Operação</span>
+        <i class="fa fa-chevron-down sb-caret"></i>
+      </button>
+      <div class="sb-group-body">
+        <a href="{{ url_for('ferramentas') }}" class="sb-link {{ 'active' if ep in ['ferramentas','nova_ferramenta','editar_ferramenta','componentes','novo_componente','editar_componente'] }}"><i class="fa fa-wrench"></i> Ferramentas</a>
+        <a href="{{ url_for('manutencoes') }}" class="sb-link {{ 'active' if ep in ['manutencoes','nova_manutencao'] }}"><i class="fa fa-screwdriver-wrench"></i> Manutenção</a>
+        <a href="{{ url_for('movimentacoes') }}" class="sb-link {{ 'active' if ep in ['movimentacoes','nova_movimentacao','devolver_lote'] }}"><i class="fa fa-right-left"></i> Movimentações</a>
+        <a href="{{ url_for('kits') }}" class="sb-link {{ 'active' if ep in ['kits','novo_kit','editar_kit','saida_kit','kit_retirar','kit_movimentacoes','kit_devolver','kit_aprovar'] }}"><i class="fa fa-box-open"></i> Kits</a>
+        <a href="{{ url_for('pedidos') }}" class="sb-link {{ 'active' if ep in ['pedidos','novo_pedido','pedido_detalhe','pedido_concluir'] }}"><i class="fa fa-cart-shopping"></i> Pedidos</a>
+      </div>
+    </div>
+
+    <!-- Gestão de Estoque -->
+    <div class="sb-group {{ 'open' if ep in g_estoque }}">
+      <button type="button" class="sb-group-head">
+        <i class="fa fa-warehouse"></i><span>Gestão de Estoque</span>
+        <i class="fa fa-chevron-down sb-caret"></i>
+      </button>
+      <div class="sb-group-body">
+        <a href="{{ url_for('estoque') }}" class="sb-link {{ 'active' if ep in ['estoque','novo_estoque','editar_estoque','estoque_saida','estoque_entrada','estoque_historico'] }}"><i class="fa fa-warehouse"></i> Estoque</a>
+      </div>
+    </div>
+
+    <!-- Obras -->
+    <div class="sb-group {{ 'open' if ep in g_obras }}">
+      <button type="button" class="sb-group-head">
+        <i class="fa fa-hard-hat"></i><span>Obras</span>
+        <i class="fa fa-chevron-down sb-caret"></i>
+      </button>
+      <div class="sb-group-body">
+        <a href="{{ url_for('obras') }}" class="sb-link {{ 'active' if ep in ['obras','nova_obra','editar_obra','obra_setores'] }}"><i class="fa fa-hard-hat"></i> Obras</a>
+        {% if current_user.role == 'admin' or current_user.permissions.get('diario') or current_user.permissions.get('visualizacao') %}
+        <a href="{{ url_for('diarios') }}" class="sb-link {{ 'active' if ep in ['diarios','novo_diario','diario_detalhe','editar_diario','diario_pendencias'] }}"><i class="fa fa-book"></i> Diário de Obras</a>
+        <a href="{{ url_for('clientes') }}" class="sb-link {{ 'active' if ep in ['clientes','novo_cliente','editar_cliente'] }}"><i class="fa fa-building"></i> Clientes</a>
+        <a href="{{ url_for('equipes') }}" class="sb-link {{ 'active' if ep in ['equipes','nova_equipe','editar_equipe'] }}"><i class="fa fa-people-group"></i> Equipes</a>
+        {% endif %}
+        {% if current_user.role == 'admin' %}
+        <a href="{{ url_for('centro_custo') }}" class="sb-link {{ 'active' if ep in ['centro_custo','centro_custo_obra'] }}"><i class="fa fa-coins"></i> Centro de Custo</a>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Gestão de Funcionários -->
+    <div class="sb-group {{ 'open' if ep in g_equipe }}">
+      <button type="button" class="sb-group-head">
+        <i class="fa fa-users"></i><span>Gestão de Funcionários</span>
+        <i class="fa fa-chevron-down sb-caret"></i>
+      </button>
+      <div class="sb-group-body">
+        <a href="{{ url_for('funcionarios') }}" class="sb-link {{ 'active' if ep in ['funcionarios','novo_funcionario','editar_funcionario'] }}"><i class="fa fa-users"></i> Funcionários</a>
+        <a href="{{ url_for('analise_funcionarios') }}" class="sb-link {{ 'active' if ep=='analise_funcionarios' }}"><i class="fa fa-chart-bar"></i> Análise de Cuidado</a>
+        <a href="{{ url_for('epi_ficha_lista') }}" class="sb-link {{ 'active' if ep in ['epi_ficha_lista','epi_ficha'] }}"><i class="fa fa-shield-halved"></i> EPIs</a>
+        <a href="{{ url_for('cadastros') }}" class="sb-link {{ 'active' if ep=='cadastros' }}"><i class="fa fa-layer-group"></i> Cadastros</a>
+      </div>
+    </div>
+
+    <!-- Sistema -->
+    <div class="sb-group {{ 'open' if ep in g_sistema }}">
+      <button type="button" class="sb-group-head">
+        <i class="fa fa-gear"></i><span>Sistema</span>
+        <i class="fa fa-chevron-down sb-caret"></i>
+      </button>
+      <div class="sb-group-body">
+        <a href="{{ url_for('relatorios') }}" class="sb-link {{ 'active' if ep in ['relatorios','documentos','relatorio_kit','documento_retirada'] }}"><i class="fa fa-file-lines"></i> Relatórios</a>
+        {% if current_user.role == 'admin' %}
+        <a href="{{ url_for('setup') }}" class="sb-link {{ 'active' if ep in ['setup','novo_usuario','editar_usuario'] }}"><i class="fa fa-gear"></i> Configurações</a>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Sair -->
+    <form action="{{ url_for('logout') }}" method="POST" class="sb-logout" style="display:block;margin:0">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="sb-link" style="background:none;border:none;width:100%;text-align:left;cursor:pointer;font:inherit;color:inherit">
+        <i class="fa fa-arrow-right-from-bracket"></i> Sair
+      </button>
+    </form>
+  </nav>
+
+  <div class="sb-footer">
+    {% import "macros/_ui.html" as ui %}
+    <div class="sb-user">
+      <div class="sb-avatar">{{ current_user.nome[0].upper() if current_user.nome else 'U' }}</div>
+      <div>
+        <div class="sb-user-name">{{ ui.online_badge(true) }}{{ current_user.nome or current_user.username }}</div>
+        <div class="sb-user-role">{{ 'Administrador' if current_user.role=='admin' else 'Usuário' }}</div>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<!-- Sidebar overlay para mobile -->
+<div class="sidebar-overlay" id="sb-overlay" onclick="closeSidebar()"></div>
+
+<!-- MAIN -->
+<div class="main">
+  <header class="topbar">
+    <button class="hamburger" id="hamburger-btn" aria-label="Menu" type="button">
+      <i class="fa fa-bars"></i>
+    </button>
+    <div class="topbar-left">
+      <div class="topbar-title">{% block topbar_title %}Sistema{% endblock %}</div>
+      <div class="topbar-date" id="topbar-date"></div>
+    </div>
+    <!-- Buscar — abre overlay global (Ctrl+K) -->
+    <div class="topbar-search" id="search-trigger" role="button" tabindex="0" aria-label="Buscar" onclick="openSearch()" style="cursor:pointer">
+      <i class="fa fa-magnifying-glass" aria-hidden="true"></i>
+      <span style="font-size:12.5px;color:var(--gray-400);flex:1">Buscar...
+        <kbd style="font-size:10px;background:var(--gray-200);border-radius:4px;padding:1px 6px;color:var(--gray-500);font-family:inherit">Ctrl K</kbd>
+      </span>
+    </div>
+    <!-- Filtros — dropdown contextual por página -->
+    <div class="topbar-filters" id="filters-btn" role="button" tabindex="0" aria-label="Filtros" onclick="togglePanel('filters-panel', this)">
+      <i class="fa fa-sliders" aria-hidden="true"></i> Filtros
+      <span id="filters-active-badge" class="filters-active-badge"></span>
+    </div>
+    <!-- + Novo — dropdown com todos os cadastros -->
+    <button class="topbar-new" id="novo-btn" aria-label="Novo item" onclick="togglePanel('novo-panel', this)">
+      <i class="fa fa-plus" aria-hidden="true"></i> Novo
+    </button>
+    <!-- Theme toggle -->
+    <button class="topbar-bell" id="theme-toggle-btn" onclick="toggleTheme()" aria-label="Alternar tema" style="background:none;cursor:pointer">
+      <i class="fa fa-moon" id="theme-icon" aria-hidden="true"></i>
+    </button>
+    <!-- Bell — central de notificações -->
+    <div class="topbar-bell" id="bell-btn" role="button" tabindex="0" aria-label="Notificações" onclick="togglePanel('bell-panel', this)">
+      <i class="fa fa-bell" aria-hidden="true"></i>
+      <span class="bell-badge" id="bell-badge"></span>
+    </div>
+  </header>
+
+  <!-- ── DROPDOWNS DA TOPBAR ──────────────────────────── -->
+  <div id="filters-panel" class="topbar-dropdown" role="menu" aria-label="Filtros da página" style="display:none;width:280px"></div>
+  <div id="novo-panel"    class="topbar-dropdown" role="menu" aria-label="Novo cadastro" style="display:none;width:230px"></div>
+  <div id="bell-panel"    class="topbar-dropdown" role="region" aria-label="Notificações" style="display:none;width:320px"></div>
+
+  <!-- ── SEARCH OVERLAY ───────────────────────────────── -->
+  <div id="search-overlay" class="search-overlay" role="dialog" aria-modal="true" aria-label="Busca global" onclick="if(event.target===this)closeSearch()">
+    <div class="search-modal">
+      <div class="search-input-wrap">
+        <i class="fa fa-magnifying-glass"></i>
+        <input type="text" id="search-input" aria-label="Termo de busca" placeholder="Buscar ferramentas, obras, funcionários, estoque, diários..." autocomplete="off">
+        <button onclick="closeSearch()" aria-label="Fechar busca" style="background:none;border:none;cursor:pointer;color:var(--gray-400);font-size:11px;padding:4px 8px;border-radius:5px;border:1px solid var(--gray-200)">ESC</button>
+      </div>
+      <div id="search-results" class="search-results">
+        <div class="search-empty"><i class="fa fa-magnifying-glass"></i>Digite pelo menos 2 caracteres para buscar</div>
+      </div>
+    </div>
+  </div>
+
+  <main class="content" id="main" tabindex="-1">
+    {% import "macros/_ui.html" as ui %}
+    {{ ui.flash_messages() }}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+
+<!-- Delete confirm modal — Passo 1 -->
+<div class="modal-overlay" id="del-modal" role="dialog" aria-modal="true" aria-labelledby="del-modal-title">
+  <div class="modal-box">
+    <div class="modal-icon"><i class="fa fa-triangle-exclamation" aria-hidden="true" style="color:var(--amber);font-size:28px"></i></div>
+    <div class="modal-title" id="del-modal-title">Excluir item?</div>
+    <div class="modal-sub" id="del-modal-sub">Esta ação não pode ser desfeita.</div>
+    <div class="modal-actions">
+      <button type="button" class="btn-ob-outline" onclick="document.getElementById('del-modal').classList.remove('open')">Cancelar</button>
+      <button type="button" class="btn-red" onclick="delStep2()"><i class="fa fa-trash"></i> Sim, excluir</button>
+    </div>
+  </div>
+</div>
+<!-- Delete confirm modal — Passo 2 (confirmação final) -->
+<div class="modal-overlay" id="del-modal-2" role="dialog" aria-modal="true" aria-labelledby="del-modal-2-title">
+  <div class="modal-box">
+    <div class="modal-icon"><i class="fa fa-trash" aria-hidden="true" style="color:var(--red);font-size:28px"></i></div>
+    <div class="modal-title" id="del-modal-2-title">Confirmar exclusão?</div>
+    <div class="modal-sub" id="del-modal-2-sub">Esta ação é permanente e não pode ser desfeita.</div>
+    <form method="post" id="del-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="modal-actions">
+        <button type="button" class="btn-ob-outline" onclick="document.getElementById('del-modal-2').classList.remove('open')">Cancelar</button>
+        <button type="submit" class="btn-red" style="background:#CC2E26;color:#fff;border-color:#CC2E26"><i class="fa fa-trash"></i> Excluir definitivamente</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script nonce="{{ csp_nonce }}">window.PAGE_ENDPOINT = "{{ request.endpoint }}";</script>
+<script src="{{ url_for('static', filename='js/base.js') }}?v={{ asset_v }}"></script>
+<script nonce="{{ csp_nonce }}">
+/* Acordeão da barra lateral: clicar no cabeçalho abre o grupo e fecha os outros
+   (1 aberto por vez). O grupo da página atual já vem aberto pelo servidor. */
+(function(){
+  var nav = document.getElementById('sbNav');
+  if (!nav) return;
+  nav.querySelectorAll('.sb-group-head').forEach(function(head){
+    head.addEventListener('click', function(){
+      var grupo = head.parentElement;
+      var aberto = grupo.classList.contains('open');
+      nav.querySelectorAll('.sb-group').forEach(function(g){ g.classList.remove('open'); });
+      if (!aberto) grupo.classList.add('open');
+    });
+  });
+})();
+</script>
+{% block extra_js %}{% endblock %}
+</body>
+</html>

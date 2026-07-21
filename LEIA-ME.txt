@@ -1,0 +1,128 @@
+=========================================================
+  SOLUTIONS PINTURAS — Sistema de Logística Local
+  Versão 1.0  |  Maio 2026
+=========================================================
+
+COMO CONFIGURAR E RODAR
+─────────────────────────────────────────────────────────
+
+PASSO 1 — Instalar Python (se ainda não tiver)
+  Baixe em: https://python.org/downloads
+  Marque "Add Python to PATH" durante a instalação
+
+PASSO 2 — Instalar as dependências
+  Abra o Prompt de Comando nesta pasta e rode:
+
+    pip install -r requirements.txt
+
+
+PASSO 3 — Rodar o sistema
+  No Prompt de Comando, dentro desta pasta:
+
+    python app.py
+
+  Acesse no navegador: http://localhost:5000
+
+
+─────────────────────────────────────────────────────────
+MÓDULOS DO SISTEMA
+─────────────────────────────────────────────────────────
+
+  Dashboard     → Visão geral com alertas e resumos
+  Ferramentas   → Controle por número, status e local
+  Estoque       → Produtos com preço, alerta de mínimo
+  Obras         → Projetos com cliente, status e equipe
+  Funcionários  → Cadastro da equipe
+
+
+─────────────────────────────────────────────────────────
+DEPLOY PARA PRODUÇÃO (PythonAnywhere)
+─────────────────────────────────────────────────────────
+
+  1) Garanta que .env contém PA_USERNAME e PA_TOKEN válidos:
+       PA_USERNAME=seu_username
+       PA_TOKEN=<token gerado no PA Account > API Token>
+
+  2) Valide localmente antes:
+       pytest --tb=no -q                  # 589 testes, 0 falhas (~7 min)
+       python scripts/_smoke_test.py      # smoke integração OK
+
+  3) (opcional) Backup do estado remoto atual: agende backup_pa_diario.py na aba
+     Tasks da PA (roda no próprio servidor). Ver seção PRODUÇÃO abaixo.
+
+  4) Deploy total:
+       python scripts/deploy_pa.py
+
+  5) Verifique:
+       https://solutionspinturas.pythonanywhere.com/login
+       Logs de erro: PythonAnywhere > Web > Log files > .error.log
+
+  ⚠️  Se PA_TOKEN vazou ou foi exposto, REVOGUE imediatamente em:
+       https://www.pythonanywhere.com/user/<seu_user>/account/#api_token
+
+  ⚠️  ProxyFix (X-Forwarded-For) — SOMENTE atrás de proxy reverso real
+       Quando deployar atrás de nginx, gunicorn ou PythonAnywhere,
+       defina a variável de ambiente BEHIND_PROXY=1:
+
+         Windows (PA via WSGI):  variável no painel Web > Environment variables
+         Linux/gunicorn:         export BEHIND_PROXY=1
+         Docker:                 ENV BEHIND_PROXY=1
+
+       SEM proxy real, NÃO defina BEHIND_PROXY — caso contrário um cliente
+       pode forjar X-Forwarded-For e burlar rate limits por IP.
+
+
+─────────────────────────────────────────────────────────
+RODAR TESTES (DESENVOLVIMENTO)
+─────────────────────────────────────────────────────────
+
+  1) Instalar dependências de dev:
+       pip install -r requirements-dev.txt
+
+  2) Rodar suite completa (589 testes, ~7 min):
+       pytest
+
+  3) Cobertura com relatório HTML:
+       pytest --cov=. --cov-report=html
+       Abrir: htmlcov/index.html
+
+  4) Smoke test legado (integração via HTTP):
+       python scripts/_smoke_test.py
+
+  Cobertura atual: 95% (rate_limiter 100% / routes/* 92-100% / db 85% / app.py)
+  Testes em tests/. conftest.py provê fixtures: temp_db_path, conn, client, csrf_token.
+
+─────────────────────────────────────────────────────────
+PRODUÇÃO (PythonAnywhere) — SEGURANÇA E BACKUP
+─────────────────────────────────────────────────────────
+  HTTPS / cookies seguros — defina nas variáveis de ambiente do webapp:
+     FLASK_FORCE_HTTPS=1      (cookies só por HTTPS)
+     BEHIND_PROXY=1          (corrige IP real + redireciona http→https)
+  E ative "Force HTTPS" no painel do webapp da PythonAnywhere.
+
+  Backup automático do banco — agende na aba *Tasks* da PA (diário):
+     python3 scripts/backup_pa_diario.py
+  Gera backups/data_AAAAMMDD_HHMMSS.db e mantém os 14 mais recentes.
+
+  Lixeira — exclusões de ferramentas, estoque, obras, funcionários, kits e
+  pedidos são ARQUIVADAS (recuperáveis pelo admin em /admin/lixeira). Históricos
+  de movimentação/manutenção não são restaurados (são eventos passados).
+
+  Busca global (Ctrl+K) — índice FTS5 `busca_idx`, criado e preenchido sozinho
+  na subida (_ensure_columns). Não precisa de passo de deploy.
+
+    ⚠️  FTS5 é opcional na compilação do SQLite. Se faltar no PythonAnywhere, a
+        busca NÃO quebra: cai no LIKE (mais lenta e sem ordenar por relevância).
+        Para conferir no console da PA:
+          python3 -c "import sqlite3; sqlite3.connect(':memory:').execute(
+            'CREATE VIRTUAL TABLE t USING fts5(x)'); print('FTS5 OK')"
+
+    Se o índice sair de sincronia (escrita em massa fora do app, restore de
+    backup antigo), reconstrua:
+      python3 -c "import database as db; c=db.get_conn(); print(db.reindexar_busca(c))"
+
+  API — documentação em docs/API.md.
+
+─────────────────────────────────────────────────────────
+DÚVIDAS? Contato: solutions-pinturas sistema local 2026
+=========================================================

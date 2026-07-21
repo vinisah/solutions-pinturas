@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Componentes — {{ ferramenta.label }}{% endblock %}
+{% block topbar_title %}Componentes da Ferramenta{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1><i class="fa fa-puzzle-piece me-2"></i>{{ ferramenta.label }}</h1>
+  <p>Componentes e acessórios desta ferramenta</p>
+</div>
+
+<div class="d-flex gap-2 mb-3">
+  <a href="{{ url_for('ferramentas') }}" class="btn btn-outline-secondary btn-sm">
+    <i class="fa fa-arrow-left me-1"></i>Voltar
+  </a>
+  <a href="{{ url_for('novo_componente', ferramenta_id=ferramenta.id) }}" class="btn btn-gold btn-sm">
+    <i class="fa fa-plus me-1"></i>Adicionar Componente
+  </a>
+</div>
+
+<div class="table-card">
+  <div class="table-responsive">
+    <table class="table mb-0">
+      <thead><tr><th scope="col">#</th><th scope="col">Nome</th><th scope="col">Status</th><th scope="col">Qtd</th><th scope="col">Observações</th><th scope="col"></th></tr></thead>
+      <tbody>
+        {% for c in componentes %}
+        <tr>
+          <td><code style="color:var(--brand-gold);font-size:.78rem">C-{{ '%03d'|format(c.id) }}</code></td>
+          <td><strong>{{ c.nome }}</strong></td>
+          <td>
+            <span class="badge-status {{ 'badge-ok' if c.status=='OK' else ('badge-manutencao' if c.status=='Danificado' else 'badge-em-uso') }}">
+              {{ c.status }}
+            </span>
+          </td>
+          <td>{{ c.quantidade }}</td>
+          <td style="font-size:.82rem;color:#aaa">{{ c.observacoes or '—' }}</td>
+          <td><a href="{{ url_for('editar_componente', id_=c.id) }}" class="btn btn-sm btn-outline-primary"><i class="fa fa-pen"></i></a></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center py-4 text-muted">
+          Nenhum componente cadastrado.
+          <a href="{{ url_for('novo_componente', ferramenta_id=ferramenta.id) }}">Adicionar</a>
+        </td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

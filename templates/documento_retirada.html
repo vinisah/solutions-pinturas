@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}Documento {{ doc.numero }}{% endblock %}
+{% block topbar_title %}Documento de Retirada{% endblock %}
+
+{% block extra_head %}
+<style>
+  /* Nota fiscal sempre em tema claro — documento oficial precisa de contraste
+     legível e impressão consistente, independente da preferência do usuário.
+     Espelha o layout do PDF (pdf_nf.build_nf_pdf): cabeçalho empresa + caixa do
+     documento, bloco do destinatário, tabela de itens, rodapé e assinaturas. */
+  .nf {
+    --nf-ink:#111827; --nf-muted:#6b7280; --nf-line:#9ca3af;
+    --nf-band:#f3f4f6; --nf-row:#e5e7eb;
+    color-scheme: light;
+    background:#fff; color:var(--nf-ink);
+    font-family: Arial, Helvetica, "Segoe UI", sans-serif;
+    max-width: 820px; margin: 0 auto; padding: 32px 38px;
+    border:1px solid var(--nf-row); border-radius:10px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.06), 0 8px 24px rgba(0,0,0,.07);
+  }
+  .nf-header { display:flex; justify-content:space-between; align-items:flex-start; gap:24px; }
+  .nf-emp-name { font-size:19px; font-weight:800; color:var(--nf-ink); line-height:1.2; }
+  .nf-emp-sub  { font-size:11.5px; color:var(--nf-muted); line-height:1.5; margin-top:4px; }
+  .nf-docbox {
+    border:1px solid var(--nf-line); border-radius:4px; background:var(--nf-band);
+    padding:9px 16px; text-align:center; min-width:190px; flex:none;
+  }
+  .nf-docbox .lbl   { font-size:9px; font-weight:700; color:var(--nf-muted);
+                      text-transform:uppercase; letter-spacing:1.2px; }
+  .nf-docbox .title { font-size:13px; font-weight:800; color:var(--nf-ink); margin:3px 0; }
+  .nf-docbox .meta  { font-size:11px; color:var(--nf-ink); line-height:1.5; }
+  .nf-rule { border:none; border-top:1px solid var(--nf-line); margin:14px 0; }
+  .nf-dest {
+    border:1px solid var(--nf-line); border-radius:4px; padding:7px 12px; margin-bottom:14px;
+  }
+  .nf-dest .lbl { font-size:9px; font-weight:700; color:var(--nf-muted);
+                  text-transform:uppercase; letter-spacing:1.2px; margin-bottom:2px; }
+  .nf-dest .ln  { font-size:12px; color:var(--nf-ink); line-height:1.5; }
+  .nf-table { width:100%; border-collapse:collapse; font-size:11px;
+              border:1px solid var(--nf-line); }
+  .nf-table th {
+    background:var(--nf-band); color:var(--nf-ink); font-weight:700;
+    text-align:left; padding:6px 8px; border-bottom:1px solid var(--nf-line);
+  }
+  .nf-table td { color:var(--nf-ink); padding:6px 8px; border-bottom:1px solid var(--nf-row); }
+  .nf-table tbody tr:last-child td { border-bottom:none; }
+  .nf-table th, .nf-table td { word-break:break-word; }
+  .nf-foot { font-size:11px; color:var(--nf-muted); margin-top:12px; }
+  .nf-sign { display:grid; grid-template-columns:1fr 1fr; gap:48px; margin-top:42px; }
+  .nf-sign .line { border-top:1px solid var(--nf-ink); padding-top:5px; text-align:center;
+                   font-size:11px; color:var(--nf-muted); }
+
+  /* Celular/tablet estreito: empilha cabeçalho e assinaturas, reduz margem
+     interna e impede estouro horizontal da nota. */
+  @media (max-width:480px) {
+    .nf { padding:18px 14px; }
+    .nf-header { flex-wrap:wrap; gap:14px; }
+    .nf-docbox { min-width:0; width:100%; text-align:left; }
+    .nf-sign { grid-template-columns:1fr; gap:32px; }
+  }
+
+  @media print {
+    /* esconde toda a moldura do app — imprime só a nota */
+    .sidebar, .topbar, .no-print, .ph { display:none !important; }
+    .main, .content { margin:0 !important; padding:0 !important; }
+    .nf { border:none !important; box-shadow:none !important; max-width:none !important;
+          margin:0 !important; padding:0 !important; }
+    /* mantém os fundos cinza da nota no papel (navegador não imprime fundo por padrão) */
+    .nf-docbox, .nf-table th { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+    /* não corta linha da tabela no meio entre páginas; repete cabeçalho */
+    .nf-table thead { display:table-header-group; }
+    .nf-table tr { break-inside:avoid; }
+    @page { margin: 14mm 15mm; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="no-print" style="display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap">
+  <a href="{{ url_for('movimentacoes') }}" class="btn-ob-outline">
+    <i class="fa fa-arrow-left"></i> Movimentações
+  </a>
+  <a href="{{ url_for('documentos') }}" class="btn-ob-outline">
+    <i class="fa fa-file-lines"></i> Todos os Documentos
+  </a>
+  <div style="flex:1"></div>
+  <button type="button" onclick="window.print()" class="btn-ob">
+    <i class="fa fa-print"></i> Imprimir
+  </button>
+  <a href="{{ url_for('documento_retirada_pdf', mov_id=doc.movimentacao_id) }}" class="btn-ob-outline">
+    <i class="fa fa-file-pdf"></i> Baixar PDF
+  </a>
+</div>
+
+{# Retrocompat: documentos antigos não têm itens_json — usa ferramenta_label #}
+{% set itens = doc.itens if doc.itens else [{'label': doc.ferramenta_label, 'origem': doc.origem}] %}
+
+<div class="nf">
+  <div class="nf-header">
+    <div>
+      <div class="nf-emp-name">{{ empresa.nome_fantasia or empresa.razao_social }}</div>
+      <div class="nf-emp-sub">
+        {{ empresa.razao_social }}<br>
+        CNPJ: {{ empresa.cnpj }}{% if empresa.regime %} &bull; {{ empresa.regime }}{% endif %}<br>
+        {{ empresa.endereco }}
+        {% set contato = [empresa.telefone, empresa.email] | select | join('  ') %}
+        {% if contato %}<br>{{ contato }}{% endif %}
+      </div>
+    </div>
+    <div class="nf-docbox">
+      <div class="lbl">Documento</div>
+      <div class="title">Comprovante de Retirada</div>
+      <div class="meta">Nº {{ doc.numero }}</div>
+      <div class="meta">Data: {{ (doc.data or (doc.timestamp[:10] if doc.timestamp else '')) | data_br or '—' }}</div>
+    </div>
+  </div>
+
+  <hr class="nf-rule">
+
+  <div class="nf-dest">
+    <div class="lbl">Responsável</div>
+    <div class="ln">{{ doc.responsavel or '—' }}</div>
+    {% if doc.destino %}<div class="ln">Destino: {{ doc.destino }}</div>{% endif %}
+  </div>
+
+  <table class="nf-table">
+    <thead>
+      <tr><th style="width:65%">Ferramenta</th><th>Origem</th></tr>
+    </thead>
+    <tbody>
+      {% for it in itens %}
+      <tr>
+        <td>{{ it.label or '—' }}</td>
+        <td>{{ it.origem or '—' }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="2">—</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% set rodape = [] %}
+  {% if doc.motivo %}{% set _ = rodape.append('Motivo: ' ~ doc.motivo) %}{% endif %}
+  {% if doc.data_retorno_prev %}{% set _ = rodape.append('Retorno previsto: ' ~ (doc.data_retorno_prev | data_br)) %}{% endif %}
+  {% if rodape %}<div class="nf-foot">{{ rodape | join(' • ') }}</div>{% endif %}
+
+  <div class="nf-sign">
+    <div class="line">Responsável</div>
+    <div class="line">Entregue por</div>
+  </div>
+</div>
+{% endblock %}
