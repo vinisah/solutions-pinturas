@@ -9,11 +9,15 @@ REM  O antigo tinha o caminho de outra maquina (usuario Pichau)
 REM  cravado no arquivo, por isso nao rodava aqui.
 REM ============================================================
 set "PYCMD="
+if exist "%~dp0.venv\Scripts\python.exe" set "PYCMD=%~dp0.venv\Scripts\python.exe"
+if defined PYCMD goto PYTHON_OK
 py -3 --version >nul 2>&1 && set "PYCMD=py -3"
 if not defined PYCMD (
   python --version >nul 2>&1 && set "PYCMD=python"
 )
 if not defined PYCMD goto SEM_PYTHON
+
+:PYTHON_OK
 
 echo.
 echo  ================================================

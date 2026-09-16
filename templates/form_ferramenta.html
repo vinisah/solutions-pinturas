@@ -97,9 +97,7 @@
     {{ ui.form_buttons('ferramentas') }}
   </form>
 
-  {# Zona de exclusao — ADMIN-ONLY. Cascade total: ferramenta + componentes
-     + manutencoes + movimentacoes desaparecem. Funcionario nao perde score
-     porque movs deletadas saem do calculo de analise. #}
+  {# Zona de exclusao — ADMIN-ONLY. Histórico de manutenção é preservado. #}
   {% if item and current_user.role == 'admin' %}
   <div style="margin-top:24px;padding-top:18px;border-top:2px solid #FFCDC9">
     <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
@@ -108,14 +106,14 @@
           <i class="fa fa-skull-crossbones me-1"></i>Zona de exclusão (admin)
         </div>
         <div style="font-size:.78rem;color:var(--gray-700);margin-top:4px;line-height:1.45">
-          Ação <strong>irreversível</strong>. Apaga em cascata:
+          Ação <strong>irreversível</strong>. Ao excluir:
           <ul style="margin:4px 0 0 18px;padding:0;font-size:.78rem;color:var(--gray-500)">
             <li><strong>{{ refs.componentes }}</strong> componente(s)</li>
-            <li><strong>{{ refs.manutencoes }}</strong> manutenção(ões){% if refs.manutencoes %} (incluindo abertas){% endif %}</li>
+            <li><strong>{{ refs.manutencoes }}</strong> manutenção(ões) serão preservadas no histórico</li>
             <li><strong>{{ refs.movimentacoes }}</strong> movimentação(ões){% if refs.movimentacoes %} (incluindo ativas){% endif %}</li>
           </ul>
           <div style="margin-top:6px;font-style:italic">
-            Score de zelo dos funcionários permanece intacto — movs deletadas saem do cálculo.
+            Se houver manutenção aberta, conclua-a antes. Custos e reincidências permanecerão nos indicadores.
           </div>
         </div>
       </div>

@@ -36,19 +36,6 @@ def _notif_estoque(conn):
                     "icon": "fa-box", "color": "red"})
     return out
 
-def _notif_movimentacoes(conn):
-    out = []
-    limite = (datetime.date.today() - datetime.timedelta(days=7)).isoformat()
-    for row in conn.execute(
-        "SELECT ferramenta_desc, responsavel_nome FROM movimentacoes "
-        "WHERE status='Ativa' AND data <= ? LIMIT 5", (limite,)
-    ).fetchall():
-        resp = row["responsavel_nome"] or "responsável não informado"
-        out.append({"tipo": "aviso",
-                    "msg": f"{row['ferramenta_desc']} com {resp} há mais de 7 dias",
-                    "icon": "fa-right-left", "color": "yellow"})
-    return out
-
 def _notif_obras(conn):
     out = []
     hoje = datetime.date.today().isoformat()
@@ -61,10 +48,30 @@ def _notif_obras(conn):
                     "icon": "fa-hard-hat", "color": "yellow"})
     return out
 
+def _notif_manutencoes(conn):
+    out = []
+    limite = (datetime.date.today() - datetime.timedelta(days=15)).isoformat()
+    for row in conn.execute(
+        "SELECT ferramenta_label, data_entrada FROM manutencoes "
+        "WHERE status='Em Manutenção' AND date(data_entrada) < date(?) "
+        "ORDER BY data_entrada LIMIT 5", (limite,)
+    ).fetchall():
+        try:
+            entrada = datetime.date.fromisoformat((row["data_entrada"] or "")[:10])
+            dias = max(0, (datetime.date.today() - entrada).days)
+        except (TypeError, ValueError):
+            dias = "+15"
+        out.append({
+            "tipo": "critico",
+            "msg": f"{row['ferramenta_label']} em manutenção há {dias} dias",
+            "icon": "fa-screwdriver-wrench", "color": "red",
+        })
+    return out
+
 _NOTIF_BLOCOS = [
     ("estoque",       _notif_estoque),
-    ("movimentacoes", _notif_movimentacoes),
     ("obras",         _notif_obras),
+    ("ferramentas",   _notif_manutencoes),
 ]
 
 

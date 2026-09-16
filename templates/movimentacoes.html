@@ -79,10 +79,15 @@
             {% endif %}
           </td>
           <td>
-            {% if lt.status == 'Ativa' %}
-            <a href="{{ url_for('devolver_lote', lote_id=lt.lote_id) }}" class="btn-ob-outline btn-ob-sm" title="Devolver / conferir">
-              <i class="fa fa-rotate-left"></i> Devolver
-            </a>
+            {% if lt.status == 'Ativa' and (current_user.role == 'admin' or current_user.permissions.movimentacoes) %}
+            <div class="d-flex gap-1 flex-wrap">
+              <a href="{{ url_for('devolver_lote', lote_id=lt.lote_id) }}" class="btn-ob-outline btn-ob-sm" title="Devolver / conferir">
+                <i class="fa fa-rotate-left"></i> Devolver
+              </a>
+              <a href="{{ url_for('editar_lote', lote_id=lt.lote_id) }}" class="btn-ob-outline btn-ob-sm" title="Editar: incluir ou corrigir ferramentas">
+                <i class="fa fa-pen"></i> Editar
+              </a>
+            </div>
             {% endif %}
           </td>
         </tr>

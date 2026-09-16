@@ -155,14 +155,18 @@ class TestManutencoes:
             "SELECT id FROM manutencoes WHERE ferramenta_id=? ORDER BY id DESC LIMIT 1",
             (fid,)
         ).fetchone()["id"]
-        result = db.concluir_manutencao(conn, mid)
+        result = db.concluir_manutencao(conn, mid, {
+            "descricao": "Troca do rolamento",
+            "responsavel": "Oficina Teste",
+            "custo": "150.50",
+        })
         assert result is True
         # Ferramenta deve voltar para Disponível
         status = conn.execute("SELECT status FROM ferramentas WHERE id=?", (fid,)).fetchone()["status"]
         assert status == "Disponível"
 
     def test_concluir_manutencao_inexistente(self, conn):
-        result = db.concluir_manutencao(conn, 9999999)
+        result = db.concluir_manutencao(conn, 9999999, {})
         assert result is False
 
     def test_concluir_manutencao_ferramenta_em_uso(self, conn):
@@ -180,7 +184,11 @@ class TestManutencoes:
         # Força ferramenta para Em Uso por fora
         conn.execute("UPDATE ferramentas SET status='Em Uso' WHERE id=?", (fid,))
         conn.commit()
-        db.concluir_manutencao(conn, mid)
+        db.concluir_manutencao(conn, mid, {
+            "descricao": "Reparo elétrico",
+            "responsavel": "Oficina Teste",
+            "custo": "0",
+        })
         status = conn.execute("SELECT status FROM ferramentas WHERE id=?", (fid,)).fetchone()["status"]
         assert status == "Em Uso"
 
@@ -205,6 +213,99 @@ class TestManutencoes:
         })
         result = db.get_manutencoes(conn, ferramenta_id=fid)
         assert len(result) >= 1
+
+    def test_envio_manutencao_nao_exige_dados_e_usa_data_automatica(self, conn_clean):
+        import datetime
+        conn = conn_clean
+        fid = _seed_ferramenta(conn, "Disponível")
+        db.insert_manutencao(conn, {
+            "ferramenta_id": fid,
+            "tipo": "valor deve ser ignorado",
+            "data_entrada": "1999-01-01",
+            "custo": "999",
+        })
+        man = conn.execute(
+            "SELECT * FROM manutencoes WHERE ferramenta_id=?", (fid,)
+        ).fetchone()
+        assert man["data_entrada"] == datetime.date.today().isoformat()
+        assert man["custo"] == 0
+        assert man["descricao"] == ""
+        assert man["responsavel"] == ""
+
+    def test_conclusao_grava_resultado_real_e_calcula_indicadores(self, conn_clean):
+        conn = conn_clean
+        fid = _seed_ferramenta(conn, "Disponível")
+        db.insert_manutencao(conn, {"ferramenta_id": fid})
+        mid = conn.execute(
+            "SELECT id FROM manutencoes WHERE ferramenta_id=?", (fid,)
+        ).fetchone()["id"]
+        conn.execute("UPDATE manutencoes SET data_entrada=date('now','-3 days') WHERE id=?", (mid,))
+        conn.commit()
+        assert db.concluir_manutencao(conn, mid, {
+            "descricao": "Troca de escovas",
+            "responsavel": "Eletromáquinas Central",
+            "custo": "1.234,56",
+            "observacoes": "Garantia de 90 dias",
+        }) is True
+        man = db.get_manutencao(conn, mid)
+        assert man["descricao"] == "Troca de escovas"
+        assert man["responsavel"] == "Eletromáquinas Central"
+        assert man["custo"] == pytest.approx(1234.56)
+        assert man["dias_em_manutencao"] == 3
+        assert man["vezes_manutencao"] == 1
+
+    def test_manutencao_acima_15_dias_e_dashboard(self, conn_clean):
+        conn = conn_clean
+        fid = _seed_ferramenta(conn, "Disponível")
+        db.insert_manutencao(conn, {"ferramenta_id": fid})
+        conn.execute(
+            "UPDATE manutencoes SET data_entrada=date('now','-16 days') WHERE ferramenta_id=?",
+            (fid,),
+        )
+        conn.commit()
+        man = db.get_manutencoes(conn, ferramenta_id=fid)[0]
+        painel = db.get_dashboard_manutencao(conn)
+        assert man["atrasada"] is True
+        assert man["dias_em_manutencao"] == 16
+        assert painel["atrasadas"] == 1
+        assert painel["abertas"] == 1
+
+    def test_abertas_nao_desaparecem_quando_historico_passar_de_100(self, conn_clean):
+        conn = conn_clean
+        fid = _seed_ferramenta(conn, "Disponível")
+        db.insert_manutencao(conn, {"ferramenta_id": fid})
+        aberta_id = conn.execute(
+            "SELECT id FROM manutencoes WHERE ferramenta_id=?", (fid,)
+        ).fetchone()["id"]
+        conn.executemany(
+            "INSERT INTO manutencoes "
+            "(ferramenta_id,ferramenta_ref_id,ferramenta_label,data_entrada,"
+            "data_retorno_real,status,custo) VALUES (?,?,?,?,?,?,?)",
+            [(fid, fid, f"Histórico {n}", "2026-01-01", "2026-01-02",
+              "Concluida", 10) for n in range(101)],
+        )
+        conn.commit()
+
+        abertas = db.get_manutencoes(
+            conn, status="Em Manutenção", limit=None
+        )
+        concluidas = db.get_manutencoes(
+            conn, status="Concluida", limit=100
+        )
+        assert any(m["id"] == aberta_id for m in abertas)
+        assert len(concluidas) == 100
+
+    def test_conclusao_exige_servico_oficina_e_custo(self, conn_clean):
+        conn = conn_clean
+        fid = _seed_ferramenta(conn, "Disponível")
+        db.insert_manutencao(conn, {"ferramenta_id": fid})
+        mid = conn.execute(
+            "SELECT id FROM manutencoes WHERE ferramenta_id=?", (fid,)
+        ).fetchone()["id"]
+        with pytest.raises(db.ValidationError):
+            db.concluir_manutencao(conn, mid, {
+                "descricao": "", "responsavel": "", "custo": ""
+            })
 
     def test_get_ferramenta_historico(self, conn):
         fid = _seed_ferramenta(conn)
@@ -240,7 +341,31 @@ class TestMovimentacoes:
 
     def test_concluir_movimentacao_inexistente(self, conn):
         # Não levanta — apenas no-op silencioso
-        db.concluir_movimentacao(conn, 9999999)
+        assert db.concluir_movimentacao(conn, 9999999) is False
+
+    def test_repetir_conclusao_antiga_nao_libera_retirada_atual(self, conn):
+        fid = _seed_ferramenta(conn)
+        primeira = db.insert_movimentacao(conn, {
+            "ferramenta_id": fid, "origem": "Depósito",
+            "destino": "Obra antiga", "data": "2026-01-01",
+        })
+        assert db.concluir_movimentacao(conn, primeira) is True
+        atual = db.insert_movimentacao(conn, {
+            "ferramenta_id": fid, "origem": "Depósito",
+            "destino": "Obra atual", "data": "2026-01-02",
+        })
+
+        assert db.concluir_movimentacao(conn, primeira) is False
+
+        ferramenta = conn.execute(
+            "SELECT status, local FROM ferramentas WHERE id=?", (fid,)
+        ).fetchone()
+        movimento = conn.execute(
+            "SELECT status FROM movimentacoes WHERE id=?", (atual,)
+        ).fetchone()
+        assert ferramenta["status"] == "Em Uso"
+        assert ferramenta["local"] == "Obra atual"
+        assert movimento["status"] == "Ativa"
 
     def test_get_movimentacoes_com_status(self, conn):
         fid = _seed_ferramenta(conn)
@@ -469,6 +594,80 @@ class TestFerramentaCascade:
         row = conn.execute("SELECT * FROM ferramentas WHERE id=?", (fid,)).fetchone()
         assert row is None
 
+    def test_delete_ferramenta_preserva_manutencao_e_indicadores(self, conn_clean):
+        conn = conn_clean
+        fid = _seed_ferramenta(conn, "Disponível")
+        db.insert_manutencao(conn, {"ferramenta_id": fid})
+        mid = conn.execute(
+            "SELECT id FROM manutencoes WHERE ferramenta_id=?", (fid,)
+        ).fetchone()["id"]
+        db.concluir_manutencao(conn, mid, {
+            "descricao": "Troca do motor",
+            "responsavel": "Oficina Histórica",
+            "custo": "900",
+        })
+
+        summary = db.delete_ferramenta(conn, fid)
+        man = conn.execute(
+            "SELECT * FROM manutencoes WHERE id=?", (mid,)
+        ).fetchone()
+        painel = db.get_dashboard_manutencao(conn)
+        assert man is not None
+        assert man["ferramenta_id"] is None
+        assert man["ferramenta_ref_id"] == fid
+        assert man["ferramenta_label"]
+        assert summary["preserved"]["manutencoes"] == 1
+        assert painel["custo_total"] == pytest.approx(900)
+        assert painel["ranking"][0]["vezes_manutencao"] == 1
+
+    def test_delete_ferramenta_bloqueia_manutencao_aberta(self, conn_clean):
+        conn = conn_clean
+        fid = _seed_ferramenta(conn, "Disponível")
+        db.insert_manutencao(conn, {"ferramenta_id": fid})
+        with pytest.raises(db.ValidationError, match="Conclua a manutenção aberta"):
+            db.delete_ferramenta(conn, fid)
+        assert conn.execute(
+            "SELECT 1 FROM ferramentas WHERE id=?", (fid,)
+        ).fetchone() is not None
+
+
+def test_migracao_manutencoes_legada_preserva_dados(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "manutencao_legada.db"
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.executescript("""
+        CREATE TABLE ferramentas (
+            id INTEGER PRIMARY KEY, tipo TEXT, numero_tipo INTEGER
+        );
+        CREATE TABLE manutencoes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ferramenta_id INTEGER NOT NULL,
+            ferramenta_label TEXT, tipo TEXT, descricao TEXT, custo REAL,
+            data_entrada TEXT, data_retorno_prev TEXT, data_retorno_real TEXT,
+            status TEXT, responsavel TEXT, observacoes TEXT,
+            FOREIGN KEY (ferramenta_id) REFERENCES ferramentas(id)
+        );
+        INSERT INTO ferramentas VALUES (7, 'Furadeira', 2);
+        INSERT INTO manutencoes
+            (ferramenta_id,ferramenta_label,status,custo)
+            VALUES (7,'Furadeira 2','Concluida',450);
+    """)
+    db._ensure_manutencoes_history_schema(conn)
+    row = conn.execute("SELECT * FROM manutencoes").fetchone()
+    fk = conn.execute("PRAGMA foreign_key_list(manutencoes)").fetchone()
+    assert row["ferramenta_ref_id"] == 7
+    assert row["custo"] == 450
+    assert fk["on_delete"] == "SET NULL"
+    conn.execute("DELETE FROM ferramentas WHERE id=7")
+    conn.commit()
+    assert conn.execute(
+        "SELECT ferramenta_id FROM manutencoes"
+    ).fetchone()["ferramenta_id"] is None
+    conn.close()
+
 
 # ── Delete estoque/kit/obra ────────────────────────────────────────
 class TestDeleteSimples:
@@ -496,6 +695,23 @@ class TestDeleteSimples:
         db.delete_kit(conn, kid)
         cnt = conn.execute("SELECT COUNT(*) FROM kit_itens WHERE kit_id=?", (kid,)).fetchone()[0]
         assert cnt == 0
+
+
+class TestCamposObrigatorios:
+    @pytest.mark.parametrize("funcao", [
+        db.insert_funcionario,
+        db.insert_obra,
+        db.insert_estoque,
+    ])
+    def test_cadastro_sem_nome_amigavel_em_vez_de_integrity_error(self, conn, funcao):
+        with pytest.raises(db.CampoObrigatorioError):
+            funcao(conn, {})
+
+    def test_edicao_nao_permite_apagar_nome_obrigatorio(self, conn):
+        fid = _seed_funcionario(conn)
+        with pytest.raises(db.CampoObrigatorioError):
+            db.update_funcionario(conn, fid, {"nome": ""})
+        assert db.get_funcionario(conn, fid)["nome"]
 
 
 class TestLixeira:
@@ -622,6 +838,47 @@ class TestUsuarios:
         })
         new_hash = conn.execute("SELECT senha_hash FROM usuarios WHERE id=?", (uid,)).fetchone()["senha_hash"]
         assert old_hash != new_hash
+
+    def test_nao_rebaixa_ultimo_admin_ativo(self, conn):
+        admin = conn.execute(
+            "SELECT id FROM usuarios WHERE role='admin' AND ativo=1 ORDER BY id LIMIT 1"
+        ).fetchone()
+        assert admin is not None
+        conn.execute(
+            "UPDATE usuarios SET role='user', ativo=0 "
+            "WHERE role='admin' AND ativo=1 AND id!=?", (admin["id"],)
+        )
+        conn.commit()
+
+        with pytest.raises(db.ValidationError, match="último administrador"):
+            db.update_usuario(conn, admin["id"], {
+                "nome": "Administrador", "role": "user", "ativo": "1",
+            })
+
+        salvo = conn.execute(
+            "SELECT role, ativo FROM usuarios WHERE id=?", (admin["id"],)
+        ).fetchone()
+        assert salvo["role"] == "admin" and salvo["ativo"] == 1
+
+    def test_pode_rebaixar_admin_quando_existe_outro_ativo(self, conn):
+        admin = conn.execute(
+            "SELECT id FROM usuarios WHERE role='admin' AND ativo=1 ORDER BY id LIMIT 1"
+        ).fetchone()
+        h, s = db._hash_pwd("OutroAdmin@2026")
+        conn.execute(
+            "INSERT INTO usuarios (username,nome,senha_hash,salt,role,ativo) "
+            "VALUES (?,?,?,?,?,?)",
+            ("outro_admin_ativo", "Outro Admin", h, s, "admin", 1),
+        )
+        conn.commit()
+
+        db.update_usuario(conn, admin["id"], {
+            "nome": "Ex-admin", "role": "user", "ativo": "1",
+        })
+        salvo = conn.execute(
+            "SELECT role, ativo FROM usuarios WHERE id=?", (admin["id"],)
+        ).fetchone()
+        assert salvo["role"] == "user" and salvo["ativo"] == 1
 
     def test_delete_usuario_admin_bloqueado(self, conn):
         h, s = db._hash_pwd("AdmPwd@2026Test")

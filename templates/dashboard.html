@@ -40,6 +40,16 @@
     </div>
     <a href="{{ url_for('obras') }}" class="alert-action">Detalhes →</a>
   </div>
+  {% if manutencao_stats and manutencao_stats.atrasadas|default(0) > 0 %}
+  <div class="alert-card red">
+    <div class="alert-icon"><i class="fa fa-screwdriver-wrench"></i></div>
+    <div class="alert-body">
+      <div class="alert-title">{{ manutencao_stats.atrasadas }} manutenção(ões) acima de 15 dias</div>
+      <div class="alert-sub">Máquinas aguardando conclusão</div>
+    </div>
+    <a href="{{ url_for('manutencoes') }}" class="alert-action">Ver →</a>
+  </div>
+  {% endif %}
 </div>
 
 <!-- KPI Cards -->
@@ -84,6 +94,57 @@
     {% endif %}
   </div>
 </div>
+
+<!-- Indicadores de manutenção -->
+{% if manutencao_stats %}
+<div class="tcard mb-4">
+  <div class="tcard-header">
+    <div>
+      <div class="tcard-title"><i class="fa fa-screwdriver-wrench me-2" style="color:var(--amber)"></i>Indicadores de manutenção</div>
+      <div class="tcard-sub">Custos, tempo parado e reincidência para apoiar decisões de troca ou reparo</div>
+    </div>
+    <a href="{{ url_for('manutencoes') }}" class="btn-ob-outline btn-ob-sm">Ver manutenções</a>
+  </div>
+  <div class="tcard-body">
+    <div class="grid-4 mb-4">
+      <div style="padding:14px;border:1px solid var(--gray-200);border-radius:10px">
+        <div style="font-size:.7rem;text-transform:uppercase;letter-spacing:.7px;color:var(--gray-400)">Custo em {{ now_year }}</div>
+        <div style="font-size:1.35rem;font-weight:750;color:var(--gray-900);margin-top:4px">{{ manutencao_stats.custo_ano|brl }}</div>
+      </div>
+      <div style="padding:14px;border:1px solid var(--gray-200);border-radius:10px">
+        <div style="font-size:.7rem;text-transform:uppercase;letter-spacing:.7px;color:var(--gray-400)">Máquinas paradas</div>
+        <div style="font-size:1.35rem;font-weight:750;color:var(--amber-dark);margin-top:4px">{{ manutencao_stats.abertas }}</div>
+      </div>
+      <div style="padding:14px;border:1px solid var(--gray-200);border-radius:10px">
+        <div style="font-size:.7rem;text-transform:uppercase;letter-spacing:.7px;color:var(--gray-400)">Acima de 15 dias</div>
+        <div style="font-size:1.35rem;font-weight:750;color:{{ 'var(--red)' if manutencao_stats.atrasadas else 'var(--green)' }};margin-top:4px">{{ manutencao_stats.atrasadas }}</div>
+      </div>
+      <div style="padding:14px;border:1px solid var(--gray-200);border-radius:10px">
+        <div style="font-size:.7rem;text-transform:uppercase;letter-spacing:.7px;color:var(--gray-400)">Tempo médio</div>
+        <div style="font-size:1.35rem;font-weight:750;color:var(--gray-900);margin-top:4px">{{ '%.1f'|format(manutencao_stats.media_dias|float) }} dia(s)</div>
+      </div>
+    </div>
+    <div style="font-size:.78rem;font-weight:700;color:var(--gray-700);margin-bottom:8px">Máquinas com mais ocorrências</div>
+    <div class="table-responsive">
+      <table class="table mb-0">
+        <thead><tr><th>Máquina</th><th>Vezes na manutenção</th><th>Custo acumulado</th><th>Tempo médio</th></tr></thead>
+        <tbody>
+          {% for m in manutencao_stats.ranking %}
+          <tr>
+            <td><strong>{{ m.ferramenta_label }}</strong></td>
+            <td><span class="bs {{ 'bs-manutencao' if m.vezes_manutencao|int > 1 else 'bs-concluida' }}">{{ m.vezes_manutencao }} vez(es)</span></td>
+            <td>{{ m.custo_total|brl }}</td>
+            <td>{{ '%.1f'|format(m.media_dias|float) }} dia(s)</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4"><div class="empty-state"><i class="fa fa-circle-check"></i><p>Nenhuma manutenção registrada</p></div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endif %}
 
 <!-- Charts + Tables Row -->
 <div style="display:grid;grid-template-columns:1fr 320px;gap:14px;margin-bottom:18px">

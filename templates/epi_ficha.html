@@ -5,6 +5,9 @@
 <div class="ph">
   <h1><i class="fa fa-shield-halved me-2"></i>{{ func.nome }}</h1>
   <p>Ficha de entrega de EPIs (NR-6){% if func.funcao %} — {{ func.funcao }}{% endif %}.</p>
+  {% if func.excluido_em %}
+  <p><span class="bs bs-inativo">Funcionário desligado</span> Histórico disponível até {{ func.reter_ate }}.</p>
+  {% endif %}
 </div>
 
 <div class="d-flex gap-2 mb-3">

@@ -24,6 +24,28 @@ def test_api_ferramentas_respeita_limit(client):
     assert len(r.get_json()) <= 2
 
 
+def test_notificacoes_nao_alertam_ferramenta_com_funcionario_ha_muito_tempo(client):
+    import database as db
+    fid, label = _seed_ferramenta_db()
+    funcionario_id = _seed_funcionario_db("Funcionário Notificação")
+    conn = db.get_conn()
+    db.insert_movimentacao(conn, {
+        "ferramenta_id": str(fid),
+        "origem": "Depósito",
+        "destino": "Obra Antiga",
+        "responsavel_id": str(funcionario_id),
+        "data": "2020-01-01",
+    })
+    conn.close()
+
+    payload = client.get("/api/notificacoes").get_json()
+    mensagens = [n["msg"] for n in payload["notificacoes"]]
+    # O antigo alerta usava o nome da pessoa ("Ferramenta X com João há...")
+    # e não continha a palavra "funcionário". O identificador exclusivo da
+    # ferramenta torna a trava independente do texto exato da mensagem.
+    assert not any(label in msg for msg in mensagens)
+
+
 def test_acessibilidade_estrutura_basica():
     """Guarda anti-regressão de acessibilidade (WCAG): skip-link, main, foco
     visível, labels associados no macro e aria em ícones-chave."""
@@ -303,17 +325,47 @@ class TestManutencoes:
         ).fetchone()["id"]
         conn.close()
         response = client.post(f"/manutencoes/{mid}/concluir", data={
-            "csrf_token": csrf_token
+            "csrf_token": csrf_token,
+            "descricao": "Revisão e troca de rolamento",
+            "responsavel": "Oficina X",
+            "custo": "275.40",
+            "observacoes": "",
         })
         assert response.status_code == 302
         conn = db.get_conn()
-        man = conn.execute("SELECT status FROM manutencoes WHERE id=?", (mid,)).fetchone()
+        man = conn.execute(
+            "SELECT status, descricao, responsavel, custo, data_retorno_real "
+            "FROM manutencoes WHERE id=?", (mid,)
+        ).fetchone()
         conn.close()
         assert man["status"] == "Concluida"
+        assert man["descricao"] == "Revisão e troca de rolamento"
+        assert man["responsavel"] == "Oficina X"
+        assert man["custo"] == 275.40
+        assert man["data_retorno_real"]
 
     def test_manutencao_ferramenta_inexistente(self, client):
         response = client.get("/ferramentas/9999999/manutencao/nova")
         assert response.status_code == 302
+
+    def test_notificacao_manutencao_acima_de_15_dias(self, client, csrf_token):
+        import database as db
+        fid, label = _seed_ferramenta_db()
+        response = client.post(f"/ferramentas/{fid}/manutencao/nova", data={
+            "csrf_token": csrf_token,
+        })
+        assert response.status_code == 302
+        conn = db.get_conn()
+        conn.execute(
+            "UPDATE manutencoes SET data_entrada=date('now','-16 days') "
+            "WHERE ferramenta_id=?", (fid,),
+        )
+        conn.commit()
+        conn.close()
+
+        payload = client.get("/api/notificacoes").get_json()
+        mensagens = [n["msg"] for n in payload["notificacoes"]]
+        assert f"{label} em manutenção há 16 dias" in mensagens
 
 
 # ── Movimentações ──────────────────────────────────────────────────

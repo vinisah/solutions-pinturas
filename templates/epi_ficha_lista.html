@@ -25,7 +25,10 @@
       <tbody>
         {% for f in funcionarios %}
         <tr>
-          <td><strong>{{ f.funcionario_nome }}</strong></td>
+          <td><strong>{{ f.funcionario_nome }}</strong>
+            {% if f.excluido_em %}<div style="margin-top:4px"><span class="bs bs-inativo">Desligado</span>
+              <span style="font-size:.75rem;color:var(--gray-400)">Retenção até {{ f.reter_ate }}</span></div>{% endif %}
+          </td>
           <td>{{ f.funcao or '—' }}</td>
           <td>{{ f.n_entregas }}</td>
           <td style="font-size:.8rem;color:var(--gray-400)">{{ f.ultima[:16].replace('T',' ') if f.ultima else '—' }}</td>

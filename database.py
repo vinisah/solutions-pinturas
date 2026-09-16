@@ -200,7 +200,8 @@ def init_db(seed=False):
     );
     CREATE TABLE IF NOT EXISTS manutencoes (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        ferramenta_id INTEGER NOT NULL,
+        ferramenta_id INTEGER,
+        ferramenta_ref_id INTEGER,
         ferramenta_label TEXT,
         tipo TEXT DEFAULT 'Preventiva',
         descricao TEXT,
@@ -211,7 +212,7 @@ def init_db(seed=False):
         status TEXT DEFAULT 'Em Manutenção',
         responsavel TEXT,
         observacoes TEXT,
-        FOREIGN KEY (ferramenta_id) REFERENCES ferramentas(id)
+        FOREIGN KEY (ferramenta_id) REFERENCES ferramentas(id) ON DELETE SET NULL
     );
     CREATE TABLE IF NOT EXISTS categorias_ferramenta (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -266,6 +267,10 @@ def _ensure_columns(conn):
     Também garante tabelas auxiliares (rate_limit_attempts, user_sessions).
     """
     _add_column_if_missing(conn, "ferramentas", "marca", "TEXT DEFAULT ''")
+    # Histórico de manutenção deve sobreviver à exclusão/descarte da máquina.
+    # Bancos antigos usavam ferramenta_id NOT NULL sem ON DELETE SET NULL e
+    # precisam de reconstrução transacional da tabela para alterar a constraint.
+    _ensure_manutencoes_history_schema(conn)
     # Tabela persistente do rate limiter (substitui dict em memória)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS rate_limit_attempts (
@@ -359,10 +364,23 @@ def _ensure_columns(conn):
         )
     """)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_lixeira_tipo ON lixeira(tipo)")
-    # Centro de custo + EPI (feature 2026-06-24):
-    # estoque: marca EPI + número do CA (Certificado de Aprovação) do EPI.
+    # Centro de custo + itens controlados por funcionário.
+    # `epi` é mantido por retrocompatibilidade; `tipo_item` é a classificação
+    # canônica usada pela interface: Estoque, EPI ou Uniforme.
     _add_column_if_missing(conn, "estoque", "epi", "INTEGER DEFAULT 0")
     _add_column_if_missing(conn, "estoque", "ca", "TEXT DEFAULT ''")
+    _add_column_if_missing(conn, "estoque", "tipo_item", "TEXT DEFAULT 'Estoque'")
+    _add_column_if_missing(conn, "estoque", "tamanho", "TEXT DEFAULT ''")
+    conn.execute(
+        "UPDATE estoque SET tipo_item='EPI', epi=1 "
+        "WHERE (COALESCE(epi,0)=1 OR LOWER(TRIM(COALESCE(categoria,'')))='epi') "
+        "AND COALESCE(tipo_item,'Estoque')='Estoque'"
+    )
+    conn.execute(
+        "UPDATE estoque SET tipo_item='Uniforme' "
+        "WHERE LOWER(TRIM(COALESCE(categoria,''))) IN ('uniforme','uniformes') "
+        "AND COALESCE(tipo_item,'Estoque')='Estoque'"
+    )
     # estoque_movimentos: vínculo da SAÍDA a obra (centro de custo) ou funcionário
     # (entrega de EPI) + snapshot do custo no momento + CA entregue.
     _add_column_if_missing(conn, "estoque_movimentos", "obra_id", "INTEGER")
@@ -370,8 +388,33 @@ def _ensure_columns(conn):
     _add_column_if_missing(conn, "estoque_movimentos", "valor_unit", "REAL DEFAULT 0")
     _add_column_if_missing(conn, "estoque_movimentos", "valor_total", "REAL DEFAULT 0")
     _add_column_if_missing(conn, "estoque_movimentos", "ca", "TEXT DEFAULT ''")
+    _add_column_if_missing(conn, "estoque_movimentos", "item_tipo", "TEXT DEFAULT ''")
+    _add_column_if_missing(conn, "estoque_movimentos", "item_tamanho", "TEXT DEFAULT ''")
+    _add_column_if_missing(conn, "estoque_movimentos", "funcionario_nome", "TEXT DEFAULT ''")
+    _add_column_if_missing(conn, "estoque_movimentos", "funcionario_funcao", "TEXT DEFAULT ''")
+    # Antes de existir Uniforme, toda saída com funcionário era necessariamente
+    # EPI. O backfill preserva essas fichas antigas sem depender do item ainda existir.
+    conn.execute(
+        "UPDATE estoque_movimentos SET item_tipo='EPI' "
+        "WHERE funcionario_id IS NOT NULL AND TRIM(COALESCE(item_tipo,''))=''"
+    )
+    conn.execute(
+        "UPDATE estoque_movimentos SET funcionario_nome=COALESCE(("
+        "SELECT nome FROM funcionarios f WHERE f.id=estoque_movimentos.funcionario_id), '') "
+        "WHERE funcionario_id IS NOT NULL AND TRIM(COALESCE(funcionario_nome,''))=''"
+    )
+    conn.execute(
+        "UPDATE estoque_movimentos SET funcionario_funcao=COALESCE(("
+        "SELECT funcao FROM funcionarios f WHERE f.id=estoque_movimentos.funcionario_id), '') "
+        "WHERE funcionario_id IS NOT NULL AND TRIM(COALESCE(funcionario_funcao,''))=''"
+    )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_estmov_obra ON estoque_movimentos(obra_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_estmov_func ON estoque_movimentos(funcionario_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_estoque_tipo ON estoque(tipo_item)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_estmov_item_tipo ON estoque_movimentos(item_tipo)")
+    # Desligamento com retenção das fichas de entrega por cinco anos.
+    _add_column_if_missing(conn, "funcionarios", "excluido_em", "TEXT")
+    _add_column_if_missing(conn, "funcionarios", "reter_ate", "TEXT")
     # Pedido vinculado a obra (centro de custo). Mantém coluna `obra` (texto) como snapshot.
     _add_column_if_missing(conn, "pedidos", "obra_id", "INTEGER")
 
@@ -520,6 +563,73 @@ def _add_column_if_missing(conn, table, column, ddl):
         conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
         conn.commit()
 
+def _ensure_manutencoes_history_schema(conn):
+    """Migra ``manutencoes`` para preservar histórico após excluir ferramenta.
+
+    ``ferramenta_id`` continua sendo o vínculo vivo e vira NULL no descarte.
+    ``ferramenta_ref_id`` é o identificador histórico imutável usado para somar
+    reincidências mesmo depois de o vínculo vivo desaparecer.
+    """
+    cols = {r["name"]: r for r in conn.execute("PRAGMA table_info(manutencoes)").fetchall()}
+    if not cols:
+        return
+    fks = conn.execute("PRAGMA foreign_key_list(manutencoes)").fetchall()
+    fk_set_null = any(
+        r["from"] == "ferramenta_id" and (r["on_delete"] or "").upper() == "SET NULL"
+        for r in fks
+    )
+    precisa_reconstruir = cols["ferramenta_id"]["notnull"] or not fk_set_null
+    if precisa_reconstruir:
+        ref_expr = (
+            "COALESCE(ferramenta_ref_id,ferramenta_id)"
+            if "ferramenta_ref_id" in cols else "ferramenta_id"
+        )
+        conn.commit()
+        conn.execute("PRAGMA foreign_keys = OFF")
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("""
+                CREATE TABLE manutencoes_nova (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ferramenta_id INTEGER,
+                    ferramenta_ref_id INTEGER,
+                    ferramenta_label TEXT,
+                    tipo TEXT DEFAULT 'Preventiva',
+                    descricao TEXT,
+                    custo REAL DEFAULT 0,
+                    data_entrada TEXT,
+                    data_retorno_prev TEXT,
+                    data_retorno_real TEXT,
+                    status TEXT DEFAULT 'Em Manutenção',
+                    responsavel TEXT,
+                    observacoes TEXT,
+                    FOREIGN KEY (ferramenta_id) REFERENCES ferramentas(id) ON DELETE SET NULL
+                )
+            """)
+            conn.execute(
+                "INSERT INTO manutencoes_nova "
+                "(id,ferramenta_id,ferramenta_ref_id,ferramenta_label,tipo,descricao,custo,"
+                "data_entrada,data_retorno_prev,data_retorno_real,status,responsavel,observacoes) "
+                "SELECT id,ferramenta_id," + ref_expr + ",ferramenta_label,tipo,descricao,custo,"
+                "data_entrada,data_retorno_prev,data_retorno_real,status,responsavel,observacoes "
+                "FROM manutencoes"
+            )
+            conn.execute("DROP TABLE manutencoes")
+            conn.execute("ALTER TABLE manutencoes_nova RENAME TO manutencoes")
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.execute("PRAGMA foreign_keys = ON")
+    else:
+        _add_column_if_missing(conn, "manutencoes", "ferramenta_ref_id", "INTEGER")
+    conn.execute(
+        "UPDATE manutencoes SET ferramenta_ref_id=ferramenta_id "
+        "WHERE ferramenta_ref_id IS NULL AND ferramenta_id IS NOT NULL"
+    )
+    conn.commit()
+
 # ── Helpers ──────────────────────────────────────────────────
 def _safe_json_loads(s, default=None):
     """JSON corrompido no banco não pode derrubar a página — devolve default."""
@@ -541,7 +651,9 @@ def locais_disponiveis(conn):
 
 # ── FUNCIONÁRIOS ─────────────────────────────────────────────
 def get_funcionarios(conn, filtro="", status=""):
-    q = "SELECT * FROM funcionarios WHERE 1=1"
+    # Funcionários desligados por exclusão deixam de aparecer na operação, mas
+    # permanecem guardados para as fichas legais de EPI/Uniforme por cinco anos.
+    q = "SELECT * FROM funcionarios WHERE excluido_em IS NULL"
     p = []
     if filtro:
         # Mesmos campos da busca global (antes só `nome`) e insensível a acento.
@@ -552,7 +664,18 @@ def get_funcionarios(conn, filtro="", status=""):
         q += " AND status=?"; p.append(status)
     return rows_to_dict(conn.execute(q + " ORDER BY nome", p).fetchall())
 
-def get_funcionario(conn, id_): return dict(conn.execute("SELECT * FROM funcionarios WHERE id=?", (id_,)).fetchone() or {})
+def get_funcionario(conn, id_):
+    return dict(conn.execute(
+        "SELECT * FROM funcionarios WHERE id=? AND excluido_em IS NULL", (id_,)
+    ).fetchone() or {})
+
+def get_funcionario_retido(conn, id_):
+    """Funcionário operacional ou desligado ainda dentro da retenção de 5 anos."""
+    return dict(conn.execute(
+        "SELECT * FROM funcionarios WHERE id=? AND "
+        "(excluido_em IS NULL OR (reter_ate IS NOT NULL AND date(reter_ate)>=date('now')))",
+        (id_,)
+    ).fetchone() or {})
 _FUNCIONARIO_FIELDS = [
     ("nome",          "nome",          None),
     ("funcao",        "funcao",        ""),
@@ -562,20 +685,39 @@ _FUNCIONARIO_FIELDS = [
     ("data_admissao", "data_admissao", ""),
     ("observacoes",   "observacoes",   ""),
 ]
-def insert_funcionario(conn, d): insert_row(conn, "funcionarios", _FUNCIONARIO_FIELDS, d)
-def update_funcionario(conn, id_, d): update_row(conn, "funcionarios", _FUNCIONARIO_FIELDS, id_, d)
+def insert_funcionario(conn, d):
+    d = dict(d)
+    d["nome"] = (d.get("nome") or "").strip()
+    if not d["nome"]:
+        raise CampoObrigatorioError("nome")
+    insert_row(conn, "funcionarios", _FUNCIONARIO_FIELDS, d)
+
+def update_funcionario(conn, id_, d):
+    d = dict(d)
+    d["nome"] = (d.get("nome") or "").strip()
+    if not d["nome"]:
+        raise CampoObrigatorioError("nome")
+    update_row(conn, "funcionarios", _FUNCIONARIO_FIELDS, id_, d)
 def delete_funcionario(conn, id_, quem=""):
-    """Deleta funcionario + limpa referencias orfas em ferramentas (sem FK, manual).
-    Movimentacoes historicas mantem snapshot do nome (audit trail intencional)."""
-    # NR-6: ficha de entrega de EPI é registro legal — bloqueia excluir funcionário
-    # que tenha entregas de EPI (manteria o registro inacessível pela tela).
-    if conn.execute("SELECT 1 FROM estoque_movimentos WHERE funcionario_id=? LIMIT 1",
-                    (id_,)).fetchone():
-        raise ValidationError("Funcionário possui entregas de EPI registradas (ficha NR-6) "
-                              "e não pode ser excluído.")
-    snap = _snapshot(conn, "funcionarios", "id=?", (id_,))
-    if snap:
-        arquivar(conn, "funcionario", id_, snap["pai"].get("nome", ""), snap, quem)
+    """Remove da operação e preserva por 5 anos quando há entrega pessoal.
+
+    Sem entrega de EPI/Uniforme, a exclusão continua física. Com entrega, o registro
+    é desligado (soft delete), some das telas operacionais e segue consultável nas
+    fichas até `reter_ate`.
+    """
+    atual = conn.execute(
+        "SELECT * FROM funcionarios WHERE id=? AND excluido_em IS NULL", (id_,)
+    ).fetchone()
+    if not atual:
+        return
+    tem_entrega = conn.execute(
+        "SELECT 1 FROM estoque_movimentos WHERE funcionario_id=? AND tipo='Saída' "
+        "AND COALESCE(NULLIF(item_tipo,''),'EPI') IN ('EPI','Uniforme') LIMIT 1", (id_,)
+    ).fetchone()
+    if not tem_entrega:
+        snap = _snapshot(conn, "funcionarios", "id=?", (id_,))
+        if snap:
+            arquivar(conn, "funcionario", id_, snap["pai"].get("nome", ""), snap, quem)
     # Limpa responsavel_id em ferramentas (ghost ref que ficaria)
     conn.execute(
         "UPDATE ferramentas SET responsavel_id=NULL, responsavel_nome='' "
@@ -583,11 +725,27 @@ def delete_funcionario(conn, id_, quem=""):
     )
     # Limpa funcionario_id órfão em pedidos (sem FK no schema)
     conn.execute("UPDATE pedidos SET funcionario_id=NULL WHERE funcionario_id=?", (id_,))
+    conn.execute("UPDATE usuarios SET funcionario_id=NULL WHERE funcionario_id=?", (id_,))
     # Limpa vínculos de equipe (Diário de Obras) — sem FK no schema: remove das
     # equipes e zera encarregado, senão a contagem de membros diverge da lista.
     conn.execute("DELETE FROM equipe_membros WHERE funcionario_id=?", (id_,))
     conn.execute("UPDATE equipes SET encarregado_id=NULL WHERE encarregado_id=?", (id_,))
-    conn.execute("DELETE FROM funcionarios WHERE id=?", (id_,))
+    if tem_entrega:
+        conn.execute(
+            "UPDATE funcionarios SET status='Desligado', excluido_em=?, "
+            "reter_ate=date('now','+5 years') WHERE id=?",
+            (_now(), id_)
+        )
+        # O trigger de UPDATE reindexa a linha; removemos em seguida para que o
+        # desligado não apareça na busca operacional.
+        if conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='busca_idx'"
+        ).fetchone():
+            conn.execute(
+                "DELETE FROM busca_idx WHERE tipo='funcionario' AND ref_id=?", (id_,)
+            )
+    else:
+        conn.execute("DELETE FROM funcionarios WHERE id=?", (id_,))
     conn.commit()
 
 # ── OBRAS ─────────────────────────────────────────────────────
@@ -612,8 +770,19 @@ _OBRA_FIELDS = [
     ("cliente_id",  "cliente_id",  lambda d: int(d["cliente_id"]) if d.get("cliente_id") else None),
     ("equipe_id",   "equipe_id",   lambda d: int(d["equipe_id"]) if d.get("equipe_id") else None),
 ]
-def insert_obra(conn, d): insert_row(conn, "obras", _OBRA_FIELDS, d)
-def update_obra(conn, id_, d): update_row(conn, "obras", _OBRA_FIELDS, id_, d)
+def insert_obra(conn, d):
+    d = dict(d)
+    d["nome"] = (d.get("nome") or "").strip()
+    if not d["nome"]:
+        raise CampoObrigatorioError("nome")
+    insert_row(conn, "obras", _OBRA_FIELDS, d)
+
+def update_obra(conn, id_, d):
+    d = dict(d)
+    d["nome"] = (d.get("nome") or "").strip()
+    if not d["nome"]:
+        raise CampoObrigatorioError("nome")
+    update_row(conn, "obras", _OBRA_FIELDS, id_, d)
 
 # ── FERRAMENTAS ───────────────────────────────────────────────
 def get_ferramentas(conn, filtro="", status="", limit=None):
@@ -724,13 +893,39 @@ def update_componente(conn, id_, d):
     update_row(conn, "componentes", _COMPONENTE_UPDATE_FIELDS, id_, d)
 
 # ── ESTOQUE ───────────────────────────────────────────────────
-def get_estoque(conn, filtro="", limit=None):
+TIPOS_ESTOQUE = ("Estoque", "EPI", "Uniforme")
+
+def get_estoque(conn, filtro="", limit=None, tipo_item=None):
     q = "SELECT * FROM estoque"
     p = []
+    where = []
     if filtro:
-        q += (" WHERE unaccent(COALESCE(produto,'') || ' ' || COALESCE(categoria,''))"
-              " LIKE unaccent(?) ESCAPE '\\'")
+        where.append(
+            "unaccent(COALESCE(produto,'') || ' ' || COALESCE(categoria,'') || ' ' || "
+            "COALESCE(tamanho,'') || ' ' || COALESCE(ca,'')) LIKE unaccent(?) ESCAPE '\\'"
+        )
         p.append(f"%{_like_escape(filtro)}%")
+    if tipo_item:
+        if tipo_item not in TIPOS_ESTOQUE:
+            raise ValidationError("Tipo de estoque inválido.")
+        if tipo_item == "EPI":
+            where.append(
+                "(COALESCE(epi,0)=1 OR tipo_item='EPI' OR "
+                "LOWER(TRIM(COALESCE(categoria,'')))='epi')"
+            )
+        elif tipo_item == "Uniforme":
+            where.append(
+                "(tipo_item='Uniforme' OR LOWER(TRIM(COALESCE(categoria,''))) "
+                "IN ('uniforme','uniformes'))"
+            )
+        else:
+            where.append(
+                "COALESCE(epi,0)=0 AND COALESCE(tipo_item,'Estoque')='Estoque' "
+                "AND LOWER(TRIM(COALESCE(categoria,''))) "
+                "NOT IN ('epi','uniforme','uniformes')"
+            )
+    if where:
+        q += " WHERE " + " AND ".join(where)
     q += " ORDER BY categoria, produto"
     if limit:                      # LIMIT no SQL em vez de materializar tudo e cortar
         q += " LIMIT ?"; p.append(int(limit))
@@ -748,9 +943,52 @@ _ESTOQUE_FIELDS = [
     ("observacoes", "observacoes", ""),
     ("epi",         "epi",         lambda d: 1 if d.get("epi") else 0),       # EPI: marca item como EPI
     ("ca",          "ca",          lambda d: (d.get("ca") or "").strip()),    # EPI: nº do CA
+    ("tipo_item",   "tipo_item",   "Estoque"),
+    ("tamanho",     "tamanho",     lambda d: (d.get("tamanho") or "").strip()),
 ]
-def insert_estoque(conn, d): insert_row(conn, "estoque", _ESTOQUE_FIELDS, d)
-def update_estoque(conn, id_, d): update_row(conn, "estoque", _ESTOQUE_FIELDS, id_, d)
+
+def _prepara_item_estoque(d):
+    d = dict(d)
+    d["produto"] = (d.get("produto") or "").strip()
+    if not d["produto"]:
+        raise CampoObrigatorioError("produto")
+    categoria = (d.get("categoria") or "").strip()
+    tipo = (d.get("tipo_item") or "").strip()
+    if not tipo:
+        if d.get("epi") or categoria.casefold() == "epi":
+            tipo = "EPI"
+        elif categoria.casefold() in ("uniforme", "uniformes"):
+            tipo = "Uniforme"
+        else:
+            tipo = "Estoque"
+    if tipo not in TIPOS_ESTOQUE:
+        raise ValidationError("Tipo de estoque inválido.")
+    d["tipo_item"] = tipo
+    d["epi"] = 1 if tipo == "EPI" else 0
+    d["ca"] = (d.get("ca") or "").strip()
+    d["tamanho"] = (d.get("tamanho") or "").strip()
+    if tipo == "EPI":
+        d["categoria"] = "EPI"
+        if not d["ca"]:
+            raise ValidationError("Informe o CA do EPI antes de cadastrá-lo.")
+        d["tamanho"] = ""
+    elif tipo == "Uniforme":
+        d["categoria"] = "Uniformes"
+        d["ca"] = ""
+        if not d["tamanho"]:
+            raise ValidationError("Informe o tamanho do uniforme antes de cadastrá-lo.")
+    else:
+        d["ca"] = ""
+        d["tamanho"] = ""
+    return d
+
+def insert_estoque(conn, d):
+    d = _prepara_item_estoque(d)
+    insert_row(conn, "estoque", _ESTOQUE_FIELDS, d)
+
+def update_estoque(conn, id_, d):
+    d = _prepara_item_estoque(d)
+    update_row(conn, "estoque", _ESTOQUE_FIELDS, id_, d)
 
 # ── MOVIMENTAÇÕES ─────────────────────────────────────────────
 def get_movimentacoes(conn, status=""):
@@ -814,6 +1052,11 @@ def _aplicar_conclusao(conn, id_):
     """Conclui 1 movimentação SEM commit (ferramenta→Disponível, mov→Concluída).
     Usado isolado (concluir_movimentacao) ou em lote (devolver_lote, 1 transação)."""
     mov = conn.execute("SELECT * FROM movimentacoes WHERE id=?", (id_,)).fetchone()
+    # Só uma saída atualmente ativa pode devolver a ferramenta. Sem esta trava,
+    # reenviar um POST antigo depois de uma nova retirada liberava a ferramenta
+    # no depósito enquanto a movimentação mais recente continuava ativa.
+    if not mov or mov["status"] != "Ativa":
+        return False
     if mov and mov["ferramenta_id"]:
         # Não sobrescreve 'Manutenção': se a ferramenta foi p/ manutenção,
         # a devolução encerra a movimentação mas preserva o status real.
@@ -822,11 +1065,13 @@ def _aplicar_conclusao(conn, id_):
             conn.execute("UPDATE ferramentas SET local=?, status='Disponível', responsavel_id=NULL, responsavel_nome='' WHERE id=?",
                 (mov["origem"], mov["ferramenta_id"]))
     conn.execute("UPDATE movimentacoes SET status='Concluída', nao_devolvida=0 WHERE id=?", (id_,))
+    return True
 
 def concluir_movimentacao(conn, id_):
     try:
-        _aplicar_conclusao(conn, id_)
+        alterada = _aplicar_conclusao(conn, id_)
         conn.commit()
+        return alterada
     except Exception:
         conn.rollback()
         raise
@@ -842,6 +1087,11 @@ def _montar_lotes(rows, status=None):
     lotes = {}
     ordem = []
     for m in rows:
+        # Saída corrigida (engano) SOME do lote: não conta no total/em-campo, não
+        # aparece na lista/devolver/editar. Um lote 100% corrigido nem é criado
+        # (nenhuma linha o popula), então desaparece da tela por completo.
+        if m.get("status") == "Corrigida":
+            continue
         k = _lote_key(m)
         if k not in lotes:
             lotes[k] = {
@@ -936,6 +1186,127 @@ def devolver_lote(conn, lote_id, mov_ids_devolver, quem=""):
     restantes = len(ids_do_lote) - len(alvo)
     return len(alvo), restantes
 
+def _aplicar_correcao(conn, id_):
+    """Corrige (remove) 1 movimentação SEM commit. Diferente de devolver: NÃO é
+    um ciclo de uso concluído — é conserto de engano (pegou por engano na saída).
+    A ferramenta volta pra origem/Disponível e a movimentação fica 'Corrigida'
+    (não 'Concluída'), pra não virar um ida-e-volta fantasma no histórico.
+    Só age em saída ainda ativa. Retorna True se corrigiu."""
+    mov = conn.execute("SELECT * FROM movimentacoes WHERE id=?", (id_,)).fetchone()
+    if not mov or mov["status"] != "Ativa":
+        return False
+    if mov["ferramenta_id"]:
+        # Preserva 'Manutenção' (mesma regra da devolução): não força Disponível.
+        f = conn.execute("SELECT status FROM ferramentas WHERE id=?", (mov["ferramenta_id"],)).fetchone()
+        if not (f and f["status"] == "Manutenção"):
+            conn.execute(
+                "UPDATE ferramentas SET local=?, status='Disponível', responsavel_id=NULL,"
+                " responsavel_nome='' WHERE id=?", (mov["origem"], mov["ferramenta_id"]))
+    conn.execute("UPDATE movimentacoes SET status='Corrigida', nao_devolvida=0 WHERE id=?", (id_,))
+    return True
+
+def _sincronizar_documento_lote(conn, lote_id, documento_id):
+    """Mantém o comprovante igual ao lote após inclusão/correção de itens.
+
+    Movimentações concluídas permanecem no documento porque realmente saíram;
+    apenas as marcadas como Corrigida são removidas. Se todo o lote foi
+    corrigido, o comprovante deixa de existir para não documentar uma saída que
+    foi anulada integralmente.
+    """
+    if not documento_id:
+        return
+    if isinstance(lote_id, str) and lote_id.startswith("single-"):
+        try:
+            mov_id = int(lote_id.split("-", 1)[1])
+        except (ValueError, IndexError):
+            movs = []
+        else:
+            movs = conn.execute(
+                "SELECT * FROM movimentacoes WHERE id=? AND status!='Corrigida'",
+                (mov_id,),
+            ).fetchall()
+    else:
+        movs = conn.execute(
+            "SELECT * FROM movimentacoes WHERE lote_id=? AND status!='Corrigida' ORDER BY id",
+            (lote_id,),
+        ).fetchall()
+    if not movs:
+        conn.execute("DELETE FROM documentos_retirada WHERE id=?", (documento_id,))
+        return
+    itens = [{"ferramenta_id": m["ferramenta_id"],
+              "label": m["ferramenta_desc"] or "",
+              "origem": m["origem"] or ""} for m in movs]
+    labels = ", ".join(i["label"] for i in itens if i["label"])
+    mov0 = movs[0]
+    conn.execute(
+        "UPDATE documentos_retirada SET movimentacao_id=?, ferramenta_label=?, origem=?,"
+        " destino=?, responsavel=?, data=?, data_retorno_prev=?, motivo=?,"
+        " itens_json=?, mov_ids_json=? WHERE id=?",
+        (mov0["id"], labels, mov0["origem"] or "", mov0["destino"] or "",
+         mov0["responsavel_nome"] or "", mov0["data"] or "",
+         mov0["data_retorno"] or "", mov0["motivo"] or "",
+         _json.dumps(itens, ensure_ascii=False),
+         _json.dumps([m["id"] for m in movs]), documento_id),
+    )
+
+def editar_lote(conn, lote_id, adicionar=None, corrigir=None, quem=""):
+    """Edita um lote AINDA ATIVO, em transação única:
+      • adicionar: ferramenta_ids esquecidos → viram saída no mesmo lote (herdam
+        destino/responsável/data do lote; precisam estar Disponíveis).
+      • corrigir:  mov_ids que entraram por engano → viram 'Corrigida' (ferramenta
+        volta pra origem). Só itens ainda 'Ativa' do lote.
+    Retorna (adicionadas, corrigidas). Levanta ValidationError se lote inválido ou
+    ferramenta a adicionar indisponível (rollback total)."""
+    lt = get_lote(conn, lote_id)
+    if not lt or lt.get("status") != "Ativa":
+        raise ValidationError("Lote não encontrado ou já concluído.")
+    # Captura o comprovante antes das correções: se o primeiro item for removido,
+    # ele deixará de ser localizável pelo lote depois da alteração.
+    documento_id = None
+    for item in lt.get("itens", []):
+        doc = get_documento_retirada(conn, item["mov_id"])
+        if doc:
+            documento_id = doc["id"]
+            break
+    adicionar = list(dict.fromkeys(adicionar or []))
+    corrigir  = corrigir or []
+    # Movimentação avulsa antiga (chave sintética 'single-N', sem lote_id real):
+    # gravar 'single-N' como lote_id numa nova saída a deixaria órfã (get_lote não
+    # a encontra). Corrigir ainda funciona; adicionar, não.
+    if adicionar and isinstance(lote_id, str) and lote_id.startswith("single-"):
+        raise ValidationError("Não dá para incluir ferramenta numa movimentação avulsa "
+                              "antiga — registre uma nova movimentação.")
+    ativos = {i["mov_id"] for i in lt["itens"] if i["status"] == "Ativa"}
+    # Novas saídas herdam os dados do lote (destino, responsável, data).
+    base = {
+        "destino":          lt.get("destino", ""),
+        "responsavel_id":   lt.get("responsavel_id"),
+        "responsavel_nome": lt.get("responsavel_nome", ""),
+        "data":             lt.get("data", ""),
+        "data_retorno":     lt.get("data_retorno", ""),
+        "motivo":           lt.get("motivo", ""),
+    }
+    adicionadas = corrigidas = 0
+    try:
+        for fid in adicionar:
+            d = dict(base)
+            d["ferramenta_id"] = fid
+            d["lote_id"] = lote_id
+            frow = conn.execute("SELECT local FROM ferramentas WHERE id=?",
+                                (int(fid),)).fetchone()
+            d["origem"] = (frow["local"] if frow else "") or ""
+            insert_movimentacao(conn, d, commit=False)   # valida disponibilidade
+            adicionadas += 1
+        for mid in corrigir:
+            if mid in ativos and _aplicar_correcao(conn, mid):
+                corrigidas += 1
+        _sincronizar_documento_lote(conn, lote_id, documento_id)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return adicionadas, corrigidas
+
 def get_pendencias_ferramentas(conn):
     """IDs de ferramentas com movimentação ativa marcada 'não devolvida'.
     Usado para sinalizar pendência na lista de ferramentas (filtro Em Uso)."""
@@ -984,17 +1355,19 @@ def get_kit(conn, id_):
     return k
 
 def _rejeita_epi_em_kit(conn, itens):
-    """EPI não pode compor kit: a entrega de EPI exige funcionário + CA pela saída
-    avulsa (ficha NR-6). Em kit a saída vai p/ obra, sem funcionário — o que driblaria
-    o controle. Bloqueia no servidor (a tela também esconde itens EPI do seletor)."""
+    """Itens pessoais não entram em kit, pois exigem entrega a funcionário."""
     for i in (itens or []):
         if i.get("tipo") == "Estoque" and i.get("item_id"):
-            row = conn.execute("SELECT epi, produto FROM estoque WHERE id=?",
+            row = conn.execute("SELECT epi, tipo_item, categoria, produto FROM estoque WHERE id=?",
                                (i["item_id"],)).fetchone()
-            if row and row["epi"]:
+            tipo = ("EPI" if row and (row["epi"] or
+                    (row["tipo_item"] or "") == "EPI" or
+                    (row["categoria"] or "").strip().casefold() == "epi") else
+                    ((row["tipo_item"] if row else "") or "Estoque"))
+            if row and tipo in ("EPI", "Uniforme"):
                 raise ValidationError(
-                    f"O item '{row['produto']}' é um EPI e não pode entrar em kit. "
-                    "Entregue EPI pela saída avulsa (com funcionário e CA).")
+                    f"O item '{row['produto']}' é {tipo} e não pode entrar em kit. "
+                    "Registre a saída individualmente para o funcionário.")
 
 def insert_kit(conn, d, itens):
     _rejeita_epi_em_kit(conn, itens)
@@ -1278,13 +1651,16 @@ def get_kit_perdas_por_responsavel(conn):
 
 # ── ANÁLISE ───────────────────────────────────────────────────
 def get_analise(conn):
-    funcs = rows_to_dict(conn.execute("SELECT * FROM funcionarios ORDER BY nome").fetchall())
+    funcs = rows_to_dict(conn.execute(
+        "SELECT * FROM funcionarios WHERE excluido_em IS NULL ORDER BY nome"
+    ).fetchall())
     # Aggregate directly in SQL — avoids loading all movimentacoes into memory
     stats_rows = conn.execute(
         "SELECT responsavel_id, "
         "COUNT(*) as total, "
         "SUM(CASE WHEN status='Ativa' THEN 1 ELSE 0 END) as ativas "
-        "FROM movimentacoes GROUP BY responsavel_id"
+        # Corrigida fora: engano corrigido não conta no total do funcionário.
+        "FROM movimentacoes WHERE status != 'Corrigida' GROUP BY responsavel_id"
     ).fetchall()
     stats = {r["responsavel_id"]: {"total": r["total"], "ativas": r["ativas"]} for r in stats_rows}
     perdas_kit_map = get_kit_perdas_por_responsavel(conn)
@@ -1295,8 +1671,8 @@ def get_analise(conn):
     try:
         rows_hist = conn.execute(
             "SELECT * FROM (SELECT *, ROW_NUMBER() OVER "
-            "(PARTITION BY responsavel_id ORDER BY id DESC) AS _rn FROM movimentacoes) "
-            "WHERE _rn <= 20 ORDER BY id DESC"
+            "(PARTITION BY responsavel_id ORDER BY id DESC) AS _rn FROM movimentacoes "
+            "WHERE status != 'Corrigida') WHERE _rn <= 20 ORDER BY id DESC"
         ).fetchall()
         for m in rows_hist:
             d = dict(m); d.pop("_rn", None)
@@ -1306,8 +1682,8 @@ def get_analise(conn):
         # (mais round-trips, mas roda em qualquer versão). Fail-safe de deploy.
         for f in funcs:
             hist_map[f["id"]] = rows_to_dict(conn.execute(
-                "SELECT * FROM movimentacoes WHERE responsavel_id=? ORDER BY id DESC LIMIT 20",
-                (f["id"],)).fetchall())
+                "SELECT * FROM movimentacoes WHERE responsavel_id=? AND status != 'Corrigida'"
+                " ORDER BY id DESC LIMIT 20", (f["id"],)).fetchall())
     result = []
     for f in funcs:
         s          = stats.get(f["id"], {"total": 0, "ativas": 0})
@@ -1522,12 +1898,31 @@ def insert_usuario(conn, d):
     conn.commit()
 
 def update_usuario(conn, id_, d):
+    atual = conn.execute("SELECT role, ativo FROM usuarios WHERE id=?", (id_,)).fetchone()
+    if not atual:
+        raise NotFoundError("Usuário não encontrado.")
+    novo_role = d.get("role", "user")
+    if novo_role not in ("admin", "user"):
+        raise ValidationError("Perfil de usuário inválido.")
+    novo_ativo = int(d.get("ativo", "1") == "1")
+    deixa_de_ser_admin_ativo = (
+        atual["role"] == "admin" and atual["ativo"] == 1
+        and not (novo_role == "admin" and novo_ativo == 1)
+    )
+    if deixa_de_ser_admin_ativo:
+        admins_ativos = conn.execute(
+            "SELECT COUNT(*) FROM usuarios WHERE role='admin' AND ativo=1"
+        ).fetchone()[0]
+        if admins_ativos <= 1:
+            raise ValidationError(
+                "Não é possível rebaixar ou desativar o último administrador ativo."
+            )
     conn.execute(
         "UPDATE usuarios SET nome=?,role=?,ativo=?,perm_ferramentas=?,perm_movimentacoes=?,"
         "perm_kits=?,perm_estoque=?,perm_obras=?,perm_funcionarios=?,perm_relatorios=?,"
         "perm_configuracoes=?,perm_cadastros=?,perm_visualizacao=?,perm_diario=?,"
         "funcionario_id=? WHERE id=?",
-        (d["nome"], d.get("role","user"), int(d.get("ativo","1")=="1"),
+        (d["nome"], novo_role, novo_ativo,
          int("perm_ferramentas" in d), int("perm_movimentacoes" in d),
          int("perm_kits" in d), int("perm_estoque" in d),
          int("perm_obras" in d), int("perm_funcionarios" in d),
@@ -1789,44 +2184,136 @@ def get_relatorios_kit(conn, limit=100):
     return rows
 
 # ── MANUTENCOES ───────────────────────────────────────────────────
-def get_manutencoes(conn, ferramenta_id=None, limit=50):
+def get_manutencoes(conn, ferramenta_id=None, limit=50, status=None):
+    """Lista manutenções com indicadores calculados pelo sistema.
+
+    ``dias_em_manutencao`` usa a data real de conclusão quando encerrada e a
+    data de hoje quando aberta. ``vezes_manutencao`` considera todo o histórico
+    da ferramenta, mesmo quando a listagem está limitada aos registros recentes.
+    """
+    q = (
+        "SELECT m.*, f.tipo as f_tipo, f.numero_tipo as f_num, "
+        "(SELECT COUNT(*) FROM manutencoes mx WHERE "
+        "COALESCE(mx.ferramenta_ref_id,mx.ferramenta_id)="
+        "COALESCE(m.ferramenta_ref_id,m.ferramenta_id)) AS vezes_manutencao "
+        "FROM manutencoes m LEFT JOIN ferramentas f ON f.id=m.ferramenta_id"
+    )
+    where, params = [], []
     if ferramenta_id:
-        return rows_to_dict(conn.execute(
-            "SELECT * FROM manutencoes WHERE ferramenta_id=? ORDER BY id DESC LIMIT ?",
-            (ferramenta_id, limit)
-        ).fetchall())
-    return rows_to_dict(conn.execute(
-        "SELECT m.*, f.tipo as f_tipo, f.numero_tipo as f_num FROM manutencoes m "
-        "LEFT JOIN ferramentas f ON f.id=m.ferramenta_id ORDER BY m.id DESC LIMIT ?", (limit,)
+        where.append("m.ferramenta_id=?")
+        params.append(ferramenta_id)
+    if status:
+        where.append("m.status=?")
+        params.append(status)
+    if where:
+        q += " WHERE " + " AND ".join(where)
+    q += " ORDER BY m.id DESC"
+    if limit is not None:
+        q += " LIMIT ?"
+        params.append(int(limit))
+    rows = rows_to_dict(conn.execute(q, params).fetchall())
+
+    hoje = datetime.date.today()
+    for row in rows:
+        try:
+            entrada = datetime.date.fromisoformat((row.get("data_entrada") or "")[:10])
+            fim_raw = row.get("data_retorno_real") if row.get("status") == "Concluida" else None
+            fim = datetime.date.fromisoformat((fim_raw or "")[:10]) if fim_raw else hoje
+            row["dias_em_manutencao"] = max(0, (fim - entrada).days)
+        except (TypeError, ValueError):
+            row["dias_em_manutencao"] = None
+        row["atrasada"] = (
+            row.get("status") == "Em Manutenção"
+            and row.get("dias_em_manutencao") is not None
+            and row["dias_em_manutencao"] > 15
+        )
+    return rows
+
+def get_manutencao(conn, id_):
+    rows = rows_to_dict(conn.execute(
+        "SELECT m.*, f.tipo AS f_tipo, f.numero_tipo AS f_num, "
+        "(SELECT COUNT(*) FROM manutencoes mx WHERE "
+        "COALESCE(mx.ferramenta_ref_id,mx.ferramenta_id)="
+        "COALESCE(m.ferramenta_ref_id,m.ferramenta_id)) AS vezes_manutencao "
+        "FROM manutencoes m LEFT JOIN ferramentas f ON f.id=m.ferramenta_id "
+        "WHERE m.id=?", (id_,)
     ).fetchall())
+    if not rows:
+        return {}
+    row = rows[0]
+    try:
+        entrada = datetime.date.fromisoformat((row.get("data_entrada") or "")[:10])
+        fim_raw = row.get("data_retorno_real") if row.get("status") == "Concluida" else None
+        fim = datetime.date.fromisoformat((fim_raw or "")[:10]) if fim_raw else datetime.date.today()
+        row["dias_em_manutencao"] = max(0, (fim - entrada).days)
+    except (TypeError, ValueError):
+        row["dias_em_manutencao"] = None
+    row["atrasada"] = (
+        row.get("status") == "Em Manutenção"
+        and row.get("dias_em_manutencao") is not None
+        and row["dias_em_manutencao"] > 15
+    )
+    return row
 
 def insert_manutencao(conn, d):
     fid = int(d["ferramenta_id"])
     # Não enviar p/ manutenção ferramenta em campo: a movimentação ficaria
     # órfã (Ativa) e o estado inconsistente. Exige devolução antes.
-    f = conn.execute("SELECT status FROM ferramentas WHERE id=?", (fid,)).fetchone()
+    f = conn.execute(
+        "SELECT tipo, numero_tipo, status FROM ferramentas WHERE id=?", (fid,)
+    ).fetchone()
+    if not f:
+        raise FerramentaNotFoundError(fid)
     if f and f["status"] == "Em Uso":
         raise ValidationError("Ferramenta está em uso (em campo) — registre a devolução antes de enviar para manutenção.")
+    if f["status"] == "Manutenção":
+        raise ValidationError("Ferramenta já está em manutenção.")
+    label = f"{f['tipo']} {f['numero_tipo']}"
     conn.execute(
-        "INSERT INTO manutencoes (ferramenta_id,ferramenta_label,tipo,descricao,custo,"
-        "data_entrada,data_retorno_prev,status,responsavel,observacoes) VALUES (?,?,?,?,?,?,?,?,?,?)",
-        (fid, d.get("ferramenta_label",""), d.get("tipo","Preventiva"),
-         d.get("descricao",""), _safe_float(d.get("custo")),
-         d.get("data_entrada",""), d.get("data_retorno_prev",""),
-         "Em Manutenção", d.get("responsavel",""), d.get("observacoes",""))
+        "INSERT INTO manutencoes (ferramenta_id,ferramenta_ref_id,ferramenta_label,tipo,descricao,custo,"
+        "data_entrada,data_retorno_prev,status,responsavel,observacoes) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (fid, fid, label, "Não informado", "", 0,
+         datetime.date.today().isoformat(), "",
+         "Em Manutenção", "", "")
     )
     conn.execute("UPDATE ferramentas SET status='Manutenção' WHERE id=?", (fid,))
     conn.commit()
 
-def concluir_manutencao(conn, id_):
-    """Conclui manutencao. Idempotente: marca como Concluida mesmo se ja foi.
-    Libera ferramenta apenas se ainda esta em 'Manutenção' (evita sobrescrever
-    'Em Uso' caso outro fluxo tenha movimentado a ferramenta no meio)."""
+def concluir_manutencao(conn, id_, d):
+    """Conclui a manutenção registrando os dados reais do serviço.
+
+    O tempo não é recebido do formulário: é sempre derivado das datas de
+    entrada e conclusão. Custo zero é aceito (garantia/cortesia), mas o campo
+    precisa ser informado explicitamente.
+    """
     m = conn.execute("SELECT * FROM manutencoes WHERE id=?", (id_,)).fetchone()
     if not m:
         return False
-    conn.execute("UPDATE manutencoes SET status='Concluida', data_retorno_real=? WHERE id=?",
-                 (datetime.date.today().isoformat(), id_))
+    if m["status"] == "Concluida":
+        return True
+
+    servico = str(d.get("descricao") or "").strip()[:1000]
+    oficina = str(d.get("responsavel") or "").strip()[:200]
+    custo_raw = str(d.get("custo") if d.get("custo") is not None else "").strip()
+    if not servico:
+        raise CampoObrigatorioError("serviço realizado")
+    if not oficina:
+        raise CampoObrigatorioError("loja/oficina de manutenção")
+    if not custo_raw:
+        raise CampoObrigatorioError("custo")
+    try:
+        custo = float(custo_raw.replace(".", "").replace(",", ".")) if "," in custo_raw else float(custo_raw)
+    except (TypeError, ValueError):
+        raise ValidationError("Custo de manutenção inválido.")
+    if not math.isfinite(custo) or custo < 0:
+        raise ValidationError("Custo de manutenção deve ser um valor maior ou igual a zero.")
+
+    observacoes = str(d.get("observacoes") or "").strip()[:1000]
+    conn.execute(
+        "UPDATE manutencoes SET status='Concluida', data_retorno_real=?, "
+        "descricao=?, responsavel=?, custo=?, observacoes=? WHERE id=?",
+        (datetime.date.today().isoformat(), servico, oficina, custo, observacoes, id_)
+    )
     # Libera ferramenta apenas se ainda esta em manutencao (preserva 'Em Uso' acidental)
     f = conn.execute("SELECT status FROM ferramentas WHERE id=?", (m["ferramenta_id"],)).fetchone()
     if f and f["status"] == "Manutenção":
@@ -1835,10 +2322,49 @@ def concluir_manutencao(conn, id_):
     conn.commit()
     return True
 
+def get_dashboard_manutencao(conn, year=None):
+    """Indicadores financeiros e de reincidência para tomada de decisão."""
+    year = int(year or datetime.date.today().year)
+    resumo = conn.execute(
+        "SELECT COUNT(*) AS total, "
+        "SUM(CASE WHEN status='Em Manutenção' THEN 1 ELSE 0 END) AS abertas, "
+        "SUM(CASE WHEN status='Em Manutenção' AND date(data_entrada) < "
+        "date('now','localtime','-15 days') THEN 1 ELSE 0 END) AS atrasadas, "
+        "SUM(CASE WHEN status='Concluida' THEN 1 ELSE 0 END) AS concluidas, "
+        "COALESCE(SUM(CASE WHEN status='Concluida' THEN custo ELSE 0 END),0) AS custo_total, "
+        "COALESCE(SUM(CASE WHEN status='Concluida' AND strftime('%Y',data_retorno_real)=? "
+        "THEN custo ELSE 0 END),0) AS custo_ano, "
+        "COALESCE(AVG(CASE WHEN status='Concluida' AND data_entrada IS NOT NULL "
+        "AND data_retorno_real IS NOT NULL THEN "
+        "julianday(data_retorno_real)-julianday(data_entrada) END),0) AS media_dias "
+        "FROM manutencoes", (str(year),)
+    ).fetchone()
+    ranking = rows_to_dict(conn.execute(
+        "SELECT COALESCE(ferramenta_ref_id,ferramenta_id) AS ferramenta_id, "
+        "MAX(ferramenta_label) AS ferramenta_label, "
+        "COUNT(*) AS vezes_manutencao, "
+        "COALESCE(SUM(CASE WHEN status='Concluida' THEN custo ELSE 0 END),0) AS custo_total, "
+        "COALESCE(AVG(CASE WHEN status='Concluida' AND data_retorno_real IS NOT NULL "
+        "THEN julianday(data_retorno_real)-julianday(data_entrada) END),0) AS media_dias "
+        "FROM manutencoes GROUP BY COALESCE(ferramenta_ref_id,ferramenta_id) "
+        "ORDER BY vezes_manutencao DESC, custo_total DESC, ferramenta_label LIMIT 5"
+    ).fetchall())
+    return {
+        "total": resumo["total"] or 0,
+        "abertas": resumo["abertas"] or 0,
+        "atrasadas": resumo["atrasadas"] or 0,
+        "concluidas": resumo["concluidas"] or 0,
+        "custo_total": resumo["custo_total"] or 0,
+        "custo_ano": resumo["custo_ano"] or 0,
+        "media_dias": resumo["media_dias"] or 0,
+        "ranking": ranking,
+    }
+
 def get_ferramenta_historico(conn, ferramenta_id, limit=30):
     movs = rows_to_dict(conn.execute(
         "SELECT id, data as data_ref, destino, responsavel_nome, status, 'Movimentação' as tipo_reg FROM movimentacoes "
-        "WHERE ferramenta_id=? ORDER BY id DESC LIMIT ?", (ferramenta_id, limit)
+        # Corrigida fora: saída removida por engano não suja o histórico de localização.
+        "WHERE ferramenta_id=? AND status != 'Corrigida' ORDER BY id DESC LIMIT ?", (ferramenta_id, limit)
     ).fetchall())
     manut = rows_to_dict(conn.execute(
         "SELECT id, data_entrada as data_ref, tipo as descricao_tipo, responsavel, status, 'Manutenção' as tipo_reg FROM manutencoes "
@@ -1854,7 +2380,8 @@ def get_movimentacoes_por_mes(conn, year=None):
         "SELECT CAST(strftime('%m', data) AS INTEGER) as mes, "
         "COUNT(*) as saidas, "
         "SUM(CASE WHEN status='Concluída' THEN 1 ELSE 0 END) as retornos "
-        "FROM movimentacoes WHERE data >= ? AND data < ? GROUP BY strftime('%m', data)",
+        # Corrigida fora: saída removida por engano não conta como saída/retorno.
+        "FROM movimentacoes WHERE data >= ? AND data < ? AND status != 'Corrigida' GROUP BY strftime('%m', data)",
         (f"{year}-01-01", f"{year + 1}-01-01")
     ).fetchall()
     data_map = {r["mes"]: {"saidas": r["saidas"], "retornos": r["retornos"]} for r in rows if r["mes"]}
@@ -1877,6 +2404,23 @@ def registrar_saida_estoque(conn, estoque_id, quantidade, origem, referencia, us
     item = conn.execute("SELECT * FROM estoque WHERE id=?", (estoque_id,)).fetchone()
     if not item:
         return False, "Item nao encontrado."
+    tipo_item = (item["tipo_item"] or "Estoque") if "tipo_item" in item.keys() else "Estoque"
+    if item["epi"] or (item["categoria"] or "").strip().casefold() == "epi":
+        tipo_item = "EPI"
+    elif (item["categoria"] or "").strip().casefold() in ("uniforme", "uniformes"):
+        tipo_item = "Uniforme"
+    funcionario = None
+    if tipo_item in ("EPI", "Uniforme"):
+        if not _funcionario_id_valida(conn, funcionario_id):
+            return False, f"Selecione o funcionário que recebeu o {tipo_item}."
+        funcionario = conn.execute(
+            "SELECT id,nome,funcao FROM funcionarios WHERE id=? AND excluido_em IS NULL",
+            (int(funcionario_id),)
+        ).fetchone()
+        if tipo_item == "EPI" and not (item["ca"] or "").strip():
+            return False, "Este EPI está sem CA. Cadastre o CA antes da entrega."
+        if tipo_item == "Uniforme" and not (item["tamanho"] or "").strip():
+            return False, "Este uniforme está sem tamanho. Cadastre o tamanho antes da entrega."
     # UPDATE condicional atômico: evita check-then-act (request concorrente
     # poderia debitar entre o SELECT e o UPDATE e deixar estoque negativo).
     cur = conn.execute(
@@ -1894,14 +2438,18 @@ def registrar_saida_estoque(conn, estoque_id, quantidade, origem, referencia, us
     # (preço pode mudar depois) + CA do EPI no momento da saída.
     preco = _safe_float(item["preco_unit"])
     valor_total = round(preco * qtd, 2)
-    ca_snap = (item["ca"] or "") if item["epi"] else ""
+    ca_snap = (item["ca"] or "") if tipo_item == "EPI" else ""
+    tamanho_snap = (item["tamanho"] or "") if tipo_item == "Uniforme" else ""
     conn.execute(
         "INSERT INTO estoque_movimentos "
         "(estoque_id,produto,tipo,quantidade,origem,referencia,usuario,timestamp,"
-        "obra_id,funcionario_id,valor_unit,valor_total,ca)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "obra_id,funcionario_id,valor_unit,valor_total,ca,item_tipo,item_tamanho,"
+        "funcionario_nome,funcionario_funcao)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (estoque_id, item["produto"], "Saída", qtd, origem, referencia, usuario, _now(),
-         obra_id, funcionario_id, preco, valor_total, ca_snap)
+         obra_id, funcionario_id, preco, valor_total, ca_snap, tipo_item, tamanho_snap,
+         (funcionario["nome"] if funcionario else ""),
+         (funcionario["funcao"] if funcionario else ""))
     )
     if commit:
         conn.commit()
@@ -1918,10 +2466,18 @@ def registrar_entrada_estoque(conn, estoque_id, quantidade, origem, referencia, 
     item = conn.execute("SELECT * FROM estoque WHERE id=?", (estoque_id,)).fetchone()
     if not item:
         return False, "Item nao encontrado."
+    tipo_item = (item["tipo_item"] or "Estoque") if "tipo_item" in item.keys() else "Estoque"
+    if item["epi"] or (item["categoria"] or "").strip().casefold() == "epi":
+        tipo_item = "EPI"
+    elif (item["categoria"] or "").strip().casefold() in ("uniforme", "uniformes"):
+        tipo_item = "Uniforme"
     conn.execute(
-        "INSERT INTO estoque_movimentos (estoque_id,produto,tipo,quantidade,origem,referencia,usuario,timestamp)"
-        " VALUES (?,?,?,?,?,?,?,?)",
-        (estoque_id, item["produto"], "Entrada", qtd, origem, referencia, usuario, _now())
+        "INSERT INTO estoque_movimentos (estoque_id,produto,tipo,quantidade,origem,"
+        "referencia,usuario,timestamp,item_tipo,item_tamanho,ca)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (estoque_id, item["produto"], "Entrada", qtd, origem, referencia, usuario, _now(),
+         tipo_item, (item["tamanho"] or "") if tipo_item == "Uniforme" else "",
+         (item["ca"] or "") if tipo_item == "EPI" else "")
     )
     conn.execute("UPDATE estoque SET quantidade=quantidade+? WHERE id=?", (qtd, estoque_id))
     if commit:
@@ -1940,14 +2496,17 @@ def _obra_id_valida(conn, obra_id):
     return conn.execute("SELECT 1 FROM obras WHERE id=?", (oid,)).fetchone() is not None
 
 def _funcionario_id_valida(conn, funcionario_id):
-    """True se funcionario_id existe na tabela funcionarios."""
+    """True somente para funcionário ativo e disponível para novas entregas."""
     if not funcionario_id:
         return False
     try:
         fid = int(funcionario_id)
     except (ValueError, TypeError):
         return False
-    return conn.execute("SELECT 1 FROM funcionarios WHERE id=?", (fid,)).fetchone() is not None
+    return conn.execute(
+        "SELECT 1 FROM funcionarios WHERE id=? AND status='Ativo' AND excluido_em IS NULL",
+        (fid,)
+    ).fetchone() is not None
 
 def get_custo_por_obra(conn):
     """Centro de custo: total de material (Saída) consumido por obra. Junta
@@ -1973,13 +2532,17 @@ def get_custo_obra(conn, obra_id):
     return rows_to_dict(rows)
 
 def get_epi_entregas(conn, funcionario_id=None):
-    """Entregas de EPI = saídas de estoque com funcionario_id preenchido.
+    """Entregas de EPI, inclusive de funcionário desligado em retenção.
     Se funcionario_id dado, filtra por ele (ficha individual NR-6)."""
-    q = ("SELECT m.*, f.nome AS funcionario_nome, e.unidade AS unidade "
+    q = ("SELECT m.*, "
+         "COALESCE(NULLIF(m.funcionario_nome,''),f.nome) AS funcionario_nome_exibicao, "
+         "COALESCE(NULLIF(m.funcionario_funcao,''),f.funcao) AS funcionario_funcao_exibicao, "
+         "e.unidade AS unidade "
          "FROM estoque_movimentos m "
          "LEFT JOIN funcionarios f ON f.id = m.funcionario_id "
          "LEFT JOIN estoque e ON e.id = m.estoque_id "
-         "WHERE m.tipo='Saída' AND m.funcionario_id IS NOT NULL")
+         "WHERE m.tipo='Saída' AND m.funcionario_id IS NOT NULL "
+         "AND COALESCE(NULLIF(m.item_tipo,''),'EPI')='EPI'")
     p = []
     if funcionario_id:
         q += " AND m.funcionario_id=?"; p.append(funcionario_id)
@@ -1987,13 +2550,17 @@ def get_epi_entregas(conn, funcionario_id=None):
     return rows_to_dict(conn.execute(q, p).fetchall())
 
 def get_funcionarios_com_epi(conn):
-    """Funcionários que receberam algum EPI: contagem + data da última entrega."""
+    """Fichas ativas ou desligadas ainda dentro da retenção de cinco anos."""
     rows = conn.execute(
         "SELECT f.id AS funcionario_id, f.nome AS funcionario_nome, f.funcao AS funcao, "
+        "f.status, f.excluido_em, f.reter_ate, "
         "COUNT(m.id) AS n_entregas, MAX(m.timestamp) AS ultima "
         "FROM funcionarios f "
         "JOIN estoque_movimentos m ON m.funcionario_id = f.id AND m.tipo='Saída' "
-        "GROUP BY f.id, f.nome, f.funcao "
+        "AND COALESCE(NULLIF(m.item_tipo,''),'EPI')='EPI' "
+        "WHERE f.excluido_em IS NULL OR "
+        "(f.reter_ate IS NOT NULL AND date(f.reter_ate)>=date('now')) "
+        "GROUP BY f.id, f.nome, f.funcao, f.status, f.excluido_em, f.reter_ate "
         "ORDER BY f.nome"
     ).fetchall()
     return rows_to_dict(rows)
@@ -2176,7 +2743,8 @@ def _busca_backfill_tipo(conn, tipo, spec):
         "INSERT INTO busca_idx (tipo, ref_id, label, sub, corpo) "
         f"SELECT '{tipo}', id, {_busca_expr(spec, 'label', '')},"
         f" {_busca_expr(spec, 'sub', '')}, {_busca_expr(spec, 'corpo', '')}"
-        f" FROM {spec['tabela']}")
+        f" FROM {spec['tabela']}" +
+        (" WHERE excluido_em IS NULL" if tipo == "funcionario" else ""))
 
 
 def busca_disponivel(conn):
@@ -2290,8 +2858,9 @@ def _search_like(conn, termo, limit, tipos):
             f"SELECT id, {_busca_expr(spec, 'label', '')} AS label,"
             f" {_busca_expr(spec, 'sub', '')} AS sub"
             f" FROM {spec['tabela']}"
-            f" WHERE unaccent({_busca_expr(spec, 'corpo', '')}) LIKE unaccent(?)"
-            f" ESCAPE '\\' LIMIT ?", (alvo, limit)).fetchall()
+            f" WHERE unaccent({_busca_expr(spec, 'corpo', '')}) LIKE unaccent(?) ESCAPE '\\'"
+            + (" AND excluido_em IS NULL" if tipo == "funcionario" else "") +
+            " LIMIT ?", (alvo, limit)).fetchall()
         por_tipo.append([_busca_resultado(tipo, r["id"], r["label"], r["sub"])
                          for r in rows])
     out = []
@@ -2326,7 +2895,9 @@ def _count_like(conn, termo, tipos):
         total += conn.execute(
             f"SELECT COUNT(*) FROM {spec['tabela']}"
             f" WHERE unaccent({_busca_expr(spec, 'corpo', '')}) LIKE unaccent(?)"
-            f" ESCAPE '\\'", (alvo,)).fetchone()[0]
+            f" ESCAPE '\\'" +
+            (" AND excluido_em IS NULL" if tipo == "funcionario" else ""),
+            (alvo,)).fetchone()[0]
     return total
 
 
@@ -2453,8 +3024,9 @@ def search_paged(conn, q, limit=20, tipos=None):
     return {"results": rows, "total": total, "correcao": correcao}
 
 # ── DELETE FERRAMENTA ─────────────────────────────────────────────
-# Regra de negocio: admin pode excluir ferramenta a qualquer momento.
-# Cascade TOTAL: componentes + manutencoes + movimentacoes deletadas.
+# Regra de negocio: admin pode excluir ferramenta sem manutenção aberta.
+# Componentes e movimentações são removidos; manutenções concluídas permanecem
+# como histórico financeiro e de reincidência, com ferramenta_id=NULL.
 # Score de zelo do funcionario fica imune: movs deletadas nao penalizam
 # (analise.py conta apenas registros existentes; ferramenta excluida = limbo).
 #
@@ -2551,20 +3123,28 @@ def descartar_lixeira(conn, lix_id):
     conn.commit()
 
 def _cascade_ferramenta_refs(conn, id_):
-    """Remove todas referencias filhas. Modular — reusavel em delete e potencial
-    soft-delete futuro. Tabelas sem FK declarada (movimentacoes) sao tratadas
-    explicitamente — fail-loud caso schema mude e referencia nova apareca."""
+    """Remove filhos operacionais; manutenção concluída é histórico preservado.
+
+    Tabelas sem FK declarada (movimentacoes) são tratadas explicitamente.
+    ``manutencoes.ferramenta_id`` vira NULL via ON DELETE SET NULL.
+    """
     conn.execute("DELETE FROM componentes   WHERE ferramenta_id=?", (id_,))
-    conn.execute("DELETE FROM manutencoes   WHERE ferramenta_id=?", (id_,))
     conn.execute("DELETE FROM movimentacoes WHERE ferramenta_id=?", (id_,))
 
 def delete_ferramenta(conn, id_, quem=""):
-    """Apaga ferramenta + cascade total. Admin-only (autorizacao em app.py).
+    """Apaga ferramenta preservando seu histórico de manutenção. Admin-only.
     Fail-loud: ValueError se id nao existe.
     Retorna dict com contagens do que foi removido (audit + UX feedback)."""
     snapshot = conn.execute("SELECT * FROM ferramentas WHERE id=?", (id_,)).fetchone()
     if not snapshot:
         raise ValueError(f"Ferramenta id={id_} nao existe.")
+    if conn.execute(
+        "SELECT 1 FROM manutencoes WHERE ferramenta_id=? "
+        "AND status='Em Manutenção' LIMIT 1", (id_,)
+    ).fetchone():
+        raise ValidationError(
+            "Conclua a manutenção aberta antes de excluir esta ferramenta."
+        )
     rotulo = f"{snapshot['tipo']} {snapshot['numero_tipo']}"
     # Arquiva ferramenta + componentes + histórico completo (movimentações/manutenções)
     # na lixeira p/ preservar auditoria (quem levou/quando). Histórico é arquivo-só:
@@ -2575,14 +3155,19 @@ def delete_ferramenta(conn, id_, quem=""):
                                ("movimentacoes", "ferramenta_id")])
     if snap:
         arquivar(conn, "ferramenta", id_, rotulo, snap, quem)
-    removed_counts = count_ferramenta_refs(conn, id_)
+    ref_counts = count_ferramenta_refs(conn, id_)
     _cascade_ferramenta_refs(conn, id_)
     conn.execute("DELETE FROM ferramentas WHERE id=?", (id_,))
     conn.commit()
     return {
         'label':    rotulo,
         'tipo':     snapshot['tipo'],
-        'removed':  removed_counts,
+        'removed':  {
+            'componentes': ref_counts['componentes'],
+            'manutencoes': 0,
+            'movimentacoes': ref_counts['movimentacoes'],
+        },
+        'preserved': {'manutencoes': ref_counts['manutencoes']},
     }
 
 # ── DELETE ESTOQUE / KIT / OBRA ───────────────────────────────────
@@ -2753,6 +3338,15 @@ def criar_pedido(conn, solicitante, funcionario_id, obra, observacoes, itens, cr
     for idx, item in enumerate(itens):
         if not (item.get("nome") or "").strip():
             raise CampoObrigatorioError(f"itens[{idx}].nome")
+        try:
+            qtd = float(item.get("quantidade", 1))
+        except (TypeError, ValueError):
+            raise ValidationError(f"Quantidade inválida no item {idx + 1}.")
+        if not math.isfinite(qtd) or qtd <= 0 or qtd > 1_000_000:
+            raise ValidationError(
+                f"Quantidade do item {idx + 1} deve ser maior que zero e até 1.000.000."
+            )
+        item["quantidade"] = qtd
     cur = conn.execute(
         "INSERT INTO pedidos (solicitante, funcionario_id, obra, obra_id, observacoes, criado_por)"
         " VALUES (?,?,?,?,?,?)",
@@ -2792,13 +3386,47 @@ def confirmar_itens_pedido(conn, pedido_id, confirmacoes):
         raise ValidationError("Pedido não encontrado.")
     if atual["status"] not in ("Pendente", "Em Separação"):
         raise ValidationError(f"Pedido não pode ser concluído (status atual: {atual['status']}).")
-    # Valida o enum de TODOS os itens ANTES de mudar qualquer coisa (fail-loud).
+    itens_pedido = conn.execute(
+        "SELECT id, quantidade FROM pedido_itens WHERE pedido_id=? ORDER BY id",
+        (pedido_id,),
+    ).fetchall()
+    esperados = {row["id"]: float(row["quantidade"]) for row in itens_pedido}
+    recebidos = [c.get("item_id") for c in confirmacoes]
+    if len(recebidos) != len(set(recebidos)) or set(recebidos) != set(esperados):
+        raise ValidationError("A confirmação deve incluir todos os itens do pedido uma única vez.")
+
+    # Valida e normaliza TODOS os itens antes de mudar qualquer linha.
+    normalizadas = []
     for c in confirmacoes:
         st = c.get('status_item')
         if st not in _PEDIDO_ITEM_STATUS_VALIDOS:
             raise StatusInvalidoError("status_item", st, _PEDIDO_ITEM_STATUS_VALIDOS)
+        solicitada = esperados[c["item_id"]]
+        if not math.isfinite(solicitada) or solicitada <= 0:
+            raise ValidationError(f"Quantidade solicitada inválida no item {c['item_id']}.")
+        raw_qtd = c.get("quantidade_atendida")
+        if raw_qtd in (None, ""):
+            if st == "Parcial":
+                raise ValidationError("Informe a quantidade entregue para itens parciais.")
+            qtd = solicitada if st == "Atendido" else 0.0
+        else:
+            try:
+                qtd = float(raw_qtd)
+            except (TypeError, ValueError):
+                raise ValidationError(f"Quantidade entregue inválida no item {c['item_id']}.")
+        if not math.isfinite(qtd) or qtd < 0 or qtd > solicitada:
+            raise ValidationError(
+                f"Quantidade entregue do item {c['item_id']} deve ficar entre 0 e {solicitada:g}."
+            )
+        if st == "Atendido" and qtd != solicitada:
+            raise ValidationError("Item atendido deve ter a quantidade solicitada integralmente.")
+        if st == "Falta" and qtd != 0:
+            raise ValidationError("Item marcado como falta deve ter quantidade entregue igual a zero.")
+        if st == "Parcial" and not (0 <= qtd < solicitada):
+            raise ValidationError("Item parcial deve ter quantidade menor que a solicitada.")
+        normalizadas.append({**c, "quantidade_atendida": qtd})
     try:
-        for c in confirmacoes:
+        for c in normalizadas:
             conn.execute(
                 "UPDATE pedido_itens SET status_item=?, quantidade_atendida=?, motivo_falta=?"
                 " WHERE id=? AND pedido_id=?",

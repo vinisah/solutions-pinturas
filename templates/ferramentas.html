@@ -71,12 +71,16 @@
               <a href="{{ url_for('editar_ferramenta', id_=f.id) }}" class="btn btn-ob-outline btn-ob-sm" title="Editar" aria-label="Editar {{ f.label }}"><i class="fa fa-pen" aria-hidden="true"></i></a>
               <a href="{{ url_for('ver_componentes', id_=f.id) }}" class="btn btn-ob btn-ob-sm" title="Componentes" aria-label="Componentes de {{ f.label }}"><i class="fa fa-puzzle-piece" aria-hidden="true"></i></a>
               <a href="{{ url_for('nova_movimentacao') }}" class="btn btn-ob-outline btn-ob-sm" title="Movimentar" aria-label="Movimentar ferramentas"><i class="fa fa-arrows-left-right" aria-hidden="true"></i></a>
-              <a href="{{ url_for('nova_manutencao', id_=f.id) }}" class="btn btn-ob-outline btn-ob-sm"
-                 title="{{ 'Devolva antes de enviar à manutenção' if f.status=='Em Uso' else 'Registrar Manutenção' }}"
-                 aria-label="Registrar manutenção de {{ f.label }}"
-                 style="{% if f.status in ['Manutenção','Em Uso'] %}opacity:.4;pointer-events:none{% endif %}">
-                <i class="fa fa-screwdriver-wrench" aria-hidden="true"></i>
-              </a>
+              <form method="post" action="{{ url_for('nova_manutencao', id_=f.id) }}" style="display:inline"
+                    onsubmit="return confirm('Enviar esta ferramenta para manutenção agora?')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn btn-ob-outline btn-ob-sm"
+                        title="{{ 'Devolva antes de enviar à manutenção' if f.status=='Em Uso' else ('Já está em manutenção' if f.status=='Manutenção' else 'Enviar para manutenção') }}"
+                        aria-label="Enviar {{ f.label }} para manutenção"
+                        {% if f.status in ['Manutenção','Em Uso'] %}disabled style="opacity:.4"{% endif %}>
+                  <i class="fa fa-screwdriver-wrench" aria-hidden="true"></i>
+                </button>
+              </form>
               <button type="button" class="btn btn-ob-outline btn-ob-sm" title="Ver Histórico" aria-label="Histórico de {{ f.label }}"
                       onclick='verHistorico({{ f.id }}, {{ f.label|tojson }})'>
                 <i class="fa fa-clock-rotate-left" aria-hidden="true"></i>

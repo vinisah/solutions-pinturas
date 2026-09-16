@@ -8,14 +8,35 @@ Agendar na PA (aba Tasks), diariamente:
     python3 /home/solutionspinturas/solutionspinturas/scripts/backup_pa_diario.py
 """
 import os
-import shutil
 import datetime
+import sqlite3
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SRC = os.path.join(ROOT, "data.db")
 DEST_DIR = os.path.join(ROOT, "backups")
 RETENCAO = 14  # mantém os 14 backups mais recentes
+
+
+def _criar_backup_sqlite(src, dest):
+    """Cria um snapshot consistente, incluindo páginas ainda presentes no WAL."""
+    origem = sqlite3.connect(src)
+    destino = sqlite3.connect(dest)
+    try:
+        origem.backup(destino)
+        check = destino.execute("PRAGMA integrity_check").fetchone()[0]
+        if check != "ok":
+            raise sqlite3.DatabaseError(f"integrity_check: {check}")
+    except Exception:
+        destino.close()
+        origem.close()
+        try:
+            os.remove(dest)
+        except OSError:
+            pass
+        raise
+    destino.close()
+    origem.close()
 
 
 def main():
@@ -25,7 +46,11 @@ def main():
     os.makedirs(DEST_DIR, exist_ok=True)
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     dest = os.path.join(DEST_DIR, f"data_{stamp}.db")
-    shutil.copy2(SRC, dest)
+    try:
+        _criar_backup_sqlite(SRC, dest)
+    except (OSError, sqlite3.Error) as e:
+        print(f"[ERRO] falha ao criar backup consistente: {e}")
+        return 2
     print(f"[OK] backup criado: {dest} ({os.path.getsize(dest)} bytes)")
 
     # Retenção: remove os mais antigos além do limite

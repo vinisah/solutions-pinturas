@@ -15,7 +15,7 @@ def register(app):
 
     @app.route("/epi")
     @auth.login_required
-    @auth.perm_required('funcionarios')
+    @auth.view_required('estoque')
     def epi_ficha_lista():
         conn = _conn()
         funcionarios = db.get_funcionarios_com_epi(conn)
@@ -24,10 +24,10 @@ def register(app):
 
     @app.route("/epi/ficha/<int:funcionario_id>")
     @auth.login_required
-    @auth.perm_required('funcionarios')
+    @auth.view_required('estoque')
     def epi_ficha(funcionario_id):
         conn = _conn()
-        func = db.get_funcionario(conn, funcionario_id)
+        func = db.get_funcionario_retido(conn, funcionario_id)
         if not func:
             return _not_found("Funcionário não encontrado.", "epi_ficha_lista", conn)
         entregas = db.get_epi_entregas(conn, funcionario_id)
@@ -36,10 +36,10 @@ def register(app):
 
     @app.route("/epi/ficha/<int:funcionario_id>/pdf")
     @auth.login_required
-    @auth.perm_required('funcionarios')
+    @auth.view_required('estoque')
     def epi_ficha_pdf(funcionario_id):
         conn = _conn()
-        func = db.get_funcionario(conn, funcionario_id)
+        func = db.get_funcionario_retido(conn, funcionario_id)
         if not func:
             conn.close()
             flash("Funcionário não encontrado.", "warning")
@@ -60,7 +60,9 @@ def register(app):
             data=_hoje(),
             dest_titulo="FUNCIONÁRIO",
             dest_linhas=[func.get("nome", ""),
-                         (f"Função: {func.get('funcao')}" if func.get("funcao") else "")],
+                         (f"Função: {func.get('funcao')}" if func.get("funcao") else ""),
+                         (f"Desligado — histórico retido até {func.get('reter_ate')}"
+                          if func.get("excluido_em") else "")],
             colunas=["Data", "EPI", "CA", "Qtd", "Entregue por"],
             linhas=linhas,
             col_widths_mm=[22, 70, 30, 24, 34],
