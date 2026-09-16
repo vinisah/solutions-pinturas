@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Editar Lote{% endblock %}
+{% block topbar_title %}Editar Movimentação{% endblock %}
+{% block content %}
+
+<div class="ph">
+  <div class="ph-body">
+    <h1><i class="fa fa-pen-to-square me-2"></i>Editar Lote</h1>
+    <p>Inclua ferramentas esquecidas ou corrija (remova) as que entraram por engano.</p>
+  </div>
+</div>
+
+<div class="form-card">
+  <div style="display:flex;flex-wrap:wrap;gap:18px;margin-bottom:18px;font-size:13px;color:var(--gray-500)">
+    <div><strong>Responsável:</strong> {{ lote.responsavel_nome or '—' }}</div>
+    <div><strong>Destino:</strong> {{ lote.destino or '—' }}</div>
+    <div><strong>Data:</strong> {{ lote.data or '—' }}</div>
+    <div><strong>Em campo:</strong> {{ lote.em_campo }}/{{ lote.total }}</div>
+  </div>
+
+  <form method="post" id="form-editar">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+    <!-- ── ADICIONAR ─────────────────────────────────────────── -->
+    <label class="form-label"><i class="fa fa-plus me-1"></i>Adicionar ferramenta ao lote</label>
+    <div style="font-size:12px;color:var(--gray-400);margin-bottom:8px">
+      Só ferramentas disponíveis. Elas vão para <strong>{{ lote.destino or 'o destino' }}</strong>, na mesma saída.
+    </div>
+    <div id="add-rows"></div>
+    <template id="add-row-tpl">
+      <div class="add-row" style="display:flex;gap:8px;margin-bottom:8px">
+        <select name="adicionar_ids" class="form-select js-searchable" data-placeholder="Digite: lixadeira, 9, depósito...">
+          <option value="">— Selecione a ferramenta —</option>
+          {% for f in disponiveis %}
+          <option value="{{ f.id }}">{{ f.label }} — {{ f.local }}</option>
+          {% endfor %}
+        </select>
+        <button type="button" class="btn-ob-outline add-remove" title="Remover linha">&#10005;</button>
+      </div>
+    </template>
+    <button type="button" id="add-more" class="btn-ob-outline">
+      <i class="fa fa-plus me-1"></i>Adicionar ferramenta
+    </button>
+
+    <!-- ── CORRIGIR (só admin) ───────────────────────────────── -->
+    {% if is_admin %}
+    <hr style="margin:22px 0;border:none;border-top:1px solid var(--gray-200)">
+    <label class="form-label"><i class="fa fa-eraser me-1"></i>Corrigir (remover engano)</label>
+    <div style="font-size:12px;color:var(--gray-400);margin-bottom:8px">
+      Marque a ferramenta que <strong>entrou por engano</strong>. Ela volta para <em>Disponível</em> no
+      local de origem e a saída fica <strong>corrigida</strong> — sem virar uma devolução no histórico.
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px;border:1px solid var(--gray-200);border-radius:9px;padding:12px">
+      {% for it in lote.itens %}
+        {% if it.status == 'Ativa' %}
+        <label style="display:flex;align-items:center;gap:10px;cursor:pointer">
+          <input type="checkbox" name="corrigir" value="{{ it.mov_id }}">
+          <span style="font-weight:600">{{ it.ferramenta_desc }}</span>
+          <span style="font-size:11px;color:var(--gray-400);margin-left:auto">origem: {{ it.origem or '—' }}</span>
+        </label>
+        {% endif %}
+      {% endfor %}
+    </div>
+    {% else %}
+    <div style="font-size:12px;color:var(--gray-400);margin-top:16px">
+      <i class="fa fa-lock me-1"></i>Remover/corrigir ferramentas é exclusivo do administrador.
+    </div>
+    {% endif %}
+
+    <div class="d-flex gap-2 mt-4">
+      <button type="submit" class="btn-ob"><i class="fa fa-check me-1"></i>Salvar alterações</button>
+      <a href="{{ url_for('movimentacoes') }}" class="btn-ob-outline">Cancelar</a>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script nonce="{{ csp_nonce }}">
+  const rows = document.getElementById('add-rows');
+  const tpl  = document.getElementById('add-row-tpl');
+  let adding = false;
+  document.getElementById('add-more').addEventListener('click', function() {
+    if (adding) return;                    // guard anti clique-duplo (clone é caro)
+    adding = true; this.disabled = true;
+    rows.appendChild(tpl.content.cloneNode(true));
+    if (window.enhanceSearchable) window.enhanceSearchable(rows.lastElementChild);
+    const btn = this;
+    requestAnimationFrame(function() { adding = false; btn.disabled = false; });
+  });
+  rows.addEventListener('click', function(e) {
+    const btn = e.target.closest('.add-remove');
+    if (btn) btn.closest('.add-row').remove();
+  });
+</script>
+{% endblock %}

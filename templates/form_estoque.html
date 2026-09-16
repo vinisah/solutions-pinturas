@@ -3,6 +3,8 @@
 {% block title %}{{ acao }} Item de Estoque{% endblock %}
 {% block topbar_title %}{{ acao }} Item de Estoque{% endblock %}
 {% block content %}
+{% set tipo_atual = (item.tipo_item if item and item.tipo_item else tipo_item)|default('Estoque') %}
+{% set voltar = 'estoque_epis' if tipo_atual == 'EPI' else 'estoque_uniformes' if tipo_atual == 'Uniforme' else 'estoque' %}
 <div class="ph">
   <h1><i class="fa fa-boxes-stacked me-2"></i>{{ acao }} Item de Estoque</h1>
   <p>Controle de materiais e precificação</p>
@@ -17,10 +19,18 @@
                value="{{ item.produto if item else '' }}" required>
       </div>
       <div class="col-md-4">
+        <label class="form-label">Grupo *</label>
+        <select name="tipo_item" id="tipo-item" class="form-select" required>
+          {% for tipo in ['Estoque','EPI','Uniforme'] %}
+          <option value="{{ tipo }}" {{ 'selected' if tipo_atual == tipo else '' }}>{{ 'Uniformes' if tipo == 'Uniforme' else tipo }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-4" id="campo-categoria">
         <label class="form-label">Categoria</label>
         <select name="categoria" class="form-select">
           <option value="">Selecione...</option>
-          {% for c in ['Tinta','Massa Corrida','Primer','Verniz','Textura','Lixa','Solvente','Material','EPI','Outro'] %}
+          {% for c in ['Tinta','Massa Corrida','Primer','Verniz','Textura','Lixa','Solvente','Material','Outro'] %}
           <option {{ 'selected' if item and item.categoria == c else '' }}>{{ c }}</option>
           {% endfor %}
         </select>
@@ -53,19 +63,19 @@
         <input type="text" name="fornecedor" class="form-control" placeholder="Nome do fornecedor"
                value="{{ item.fornecedor if item else '' }}">
       </div>
-      <div class="col-md-4">
-        <label class="form-label">É EPI?</label>
-        <div style="display:flex;align-items:center;gap:8px;height:38px">
-          <input type="checkbox" name="epi" value="1" id="epi-check"
-                 {{ 'checked' if item and item.epi else '' }}>
-          <label for="epi-check" style="margin:0;cursor:pointer">Equipamento de Proteção Individual</label>
-        </div>
-      </div>
-      <div class="col-md-8">
-        <label class="form-label">CA (Certificado de Aprovação)</label>
-        <input type="text" name="ca" class="form-control"
-               placeholder="Nº do CA — obrigatório para entregar o EPI a um funcionário"
+      <div class="col-md-6" id="campo-ca">
+        <label class="form-label">CA (Certificado de Aprovação) *</label>
+        <input type="text" name="ca" id="ca" class="form-control"
+               placeholder="Nº do CA — obrigatório para todo EPI"
                value="{{ item.ca if item else '' }}">
+      </div>
+      <div class="col-md-6" id="campo-tamanho">
+        <label class="form-label">Tamanho *</label>
+        <input type="text" name="tamanho" id="tamanho" class="form-control" list="tamanhos-uniforme"
+               placeholder="Ex.: P, M, G, GG, 42" value="{{ item.tamanho if item else '' }}">
+        <datalist id="tamanhos-uniforme">
+          {% for t in ['PP','P','M','G','GG','XGG','36','38','40','42','44','46','48','50'] %}<option value="{{ t }}">{% endfor %}
+        </datalist>
       </div>
       <div class="col-12">
         <label class="form-label">Observações</label>
@@ -73,7 +83,30 @@
                   placeholder="Marca, especificações, etc.">{{ item.observacoes if item else '' }}</textarea>
       </div>
     </div>
-    {{ ui.form_buttons('estoque', style='padded') }}
+    {{ ui.form_buttons(voltar, style='padded') }}
   </form>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  const tipo = document.getElementById('tipo-item');
+  const categoria = document.getElementById('campo-categoria');
+  const campoCa = document.getElementById('campo-ca');
+  const campoTamanho = document.getElementById('campo-tamanho');
+  const ca = document.getElementById('ca');
+  const tamanho = document.getElementById('tamanho');
+  function atualizar() {
+    const valor = tipo.value;
+    categoria.style.display = valor === 'Estoque' ? '' : 'none';
+    campoCa.style.display = valor === 'EPI' ? '' : 'none';
+    campoTamanho.style.display = valor === 'Uniforme' ? '' : 'none';
+    ca.required = valor === 'EPI';
+    tamanho.required = valor === 'Uniforme';
+  }
+  tipo.addEventListener('change', atualizar);
+  atualizar();
+})();
+</script>
 {% endblock %}

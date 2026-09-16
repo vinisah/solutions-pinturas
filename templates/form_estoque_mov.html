@@ -54,20 +54,23 @@
           <label class="form-label">Origem / Fornecedor</label>
           <input type="text" name="origem" class="form-control" placeholder="Ex: Suvinil, Compra local..." value="Compra">
         </div>
-        {% elif is_epi %}
+        {% elif entrega_funcionario %}
         <div class="mb-3">
-          <label class="form-label">EPI — entregue a (funcionário) *</label>
+          <label class="form-label">{{ 'EPI' if is_epi else 'Uniforme' }} — entregue a (funcionário) *</label>
           <select name="funcionario_id" class="form-select" required>
             <option value="">— Selecione o funcionário —</option>
             {% for f in funcionarios %}
             <option value="{{ f.id }}">{{ f.nome }}{% if f.funcao %} — {{ f.funcao }}{% endif %}</option>
             {% endfor %}
           </select>
-          <div style="margin-top:8px;font-size:12px;color:var(--gray-400)">
+          {% if is_epi %}<div style="margin-top:8px;font-size:12px;color:var(--gray-400)">
             <i class="fa fa-shield-halved me-1"></i>CA do EPI:
             <strong>{{ item.ca or '— não cadastrado —' }}</strong>
             {% if not item.ca %}<span style="color:var(--red)"> — cadastre o CA no item antes de entregar</span>{% endif %}
-          </div>
+          </div>{% else %}
+          <div style="margin-top:8px;font-size:12px;color:var(--gray-400)">
+            <i class="fa fa-shirt me-1"></i>Tamanho: <strong>{{ item.tamanho or '— não cadastrado —' }}</strong>
+          </div>{% endif %}
         </div>
         {% else %}
         <div class="mb-3">
@@ -91,7 +94,7 @@
           <i class="fa fa-{{ 'arrow-down' if tipo == 'Entrada' else 'arrow-up' }} me-1"></i>
           Registrar {{ tipo }}
         </button>
-        <a href="{{ url_for('estoque') }}" class="btn-ob-outline w-100 mt-2" style="justify-content:center">Cancelar</a>
+        <a href="{{ url_for(voltar_endpoint) }}" class="btn-ob-outline w-100 mt-2" style="justify-content:center">Cancelar</a>
       </form>
     </div>
   </div>
@@ -103,7 +106,7 @@
     <div class="d-flex gap-2 mb-3">
       <a href="{{ url_for('estoque_entrada', id_=item.id) }}" class="btn-ob"><i class="fa fa-arrow-down me-1"></i>Nova Entrada</a>
       <a href="{{ url_for('estoque_saida', id_=item.id) }}" class="btn-ob-outline" style="border-color:var(--red);color:var(--red)"><i class="fa fa-arrow-up me-1"></i>Nova Saída</a>
-      <a href="{{ url_for('estoque') }}" class="btn-ob-outline ms-auto">← Voltar ao Estoque</a>
+      <a href="{{ url_for(voltar_endpoint|default('estoque')) }}" class="btn-ob-outline ms-auto">← Voltar</a>
     </div>
   {% endif %}
 

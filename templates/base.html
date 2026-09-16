@@ -36,9 +36,9 @@
     {# União de endpoints por grupo — abre sozinho o grupo da página atual.
        Cada endpoint pertence a UM grupo só (senão dois abririam no load). #}
     {% set g_oper = ['ferramentas','nova_ferramenta','editar_ferramenta','componentes','novo_componente','editar_componente','manutencoes','nova_manutencao','movimentacoes','nova_movimentacao','devolver_lote','kits','novo_kit','editar_kit','saida_kit','kit_retirar','kit_movimentacoes','kit_devolver','kit_aprovar','pedidos','novo_pedido','pedido_detalhe','pedido_concluir'] %}
-    {% set g_estoque = ['estoque','novo_estoque','editar_estoque','estoque_saida','estoque_entrada','estoque_historico'] %}
+    {% set g_estoque = ['estoque','estoque_epis','estoque_uniformes','novo_estoque','editar_estoque','estoque_saida','estoque_entrada','estoque_historico','epi_ficha_lista','epi_ficha','epi_ficha_pdf'] %}
     {% set g_obras = ['obras','nova_obra','editar_obra','centro_custo','centro_custo_obra','diarios','novo_diario','diario_detalhe','editar_diario','diario_pendencias','clientes','novo_cliente','editar_cliente','equipes','nova_equipe','editar_equipe','obra_setores'] %}
-    {% set g_equipe = ['funcionarios','novo_funcionario','editar_funcionario','analise_funcionarios','epi_ficha_lista','epi_ficha','cadastros'] %}
+    {% set g_equipe = ['funcionarios','novo_funcionario','editar_funcionario','analise_funcionarios','cadastros'] %}
     {% set g_sistema = ['relatorios','documentos','relatorio_kit','documento_retirada','setup','novo_usuario','editar_usuario'] %}
 
     <!-- Dashboard: fixo no topo, fora dos grupos -->
@@ -68,7 +68,9 @@
         <i class="fa fa-chevron-down sb-caret"></i>
       </button>
       <div class="sb-group-body">
-        <a href="{{ url_for('estoque') }}" class="sb-link {{ 'active' if ep in ['estoque','novo_estoque','editar_estoque','estoque_saida','estoque_entrada','estoque_historico'] }}"><i class="fa fa-warehouse"></i> Estoque</a>
+        <a href="{{ url_for('estoque') }}" class="sb-link {{ 'active' if ep=='estoque' }}"><i class="fa fa-warehouse"></i> Estoque</a>
+        <a href="{{ url_for('estoque_epis') }}" class="sb-link {{ 'active' if ep in ['estoque_epis','epi_ficha_lista','epi_ficha','epi_ficha_pdf'] }}"><i class="fa fa-shield-halved"></i> EPI</a>
+        <a href="{{ url_for('estoque_uniformes') }}" class="sb-link {{ 'active' if ep=='estoque_uniformes' }}"><i class="fa fa-shirt"></i> Uniformes</a>
       </div>
     </div>
 
@@ -100,7 +102,6 @@
       <div class="sb-group-body">
         <a href="{{ url_for('funcionarios') }}" class="sb-link {{ 'active' if ep in ['funcionarios','novo_funcionario','editar_funcionario'] }}"><i class="fa fa-users"></i> Funcionários</a>
         <a href="{{ url_for('analise_funcionarios') }}" class="sb-link {{ 'active' if ep=='analise_funcionarios' }}"><i class="fa fa-chart-bar"></i> Análise de Cuidado</a>
-        <a href="{{ url_for('epi_ficha_lista') }}" class="sb-link {{ 'active' if ep in ['epi_ficha_lista','epi_ficha'] }}"><i class="fa fa-shield-halved"></i> EPIs</a>
         <a href="{{ url_for('cadastros') }}" class="sb-link {{ 'active' if ep=='cadastros' }}"><i class="fa fa-layer-group"></i> Cadastros</a>
       </div>
     </div>

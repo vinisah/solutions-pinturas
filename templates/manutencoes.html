@@ -4,54 +4,86 @@
 {% block topbar_title %}Manutenção de Ferramentas{% endblock %}
 {% block content %}
 <div class="ph">
-  <h1><i class="fa fa-screwdriver-wrench me-2"></i>Manutenção</h1>
-  <p>Histórico e controle de manutenções preventivas e corretivas</p>
+  <div class="ph-body">
+    <h1><i class="fa fa-screwdriver-wrench me-2"></i>Manutenções</h1>
+    <p>Acompanhe máquinas enviadas, custos, tempo parado e reincidências.</p>
+  </div>
+  <a href="{{ url_for('ferramentas') }}" class="btn-ob"><i class="fa fa-plus"></i> Enviar máquina</a>
 </div>
 
-{% set em_manut = items | selectattr('status','equalto','Em Manutenção') | list %}
-{% set concluidas = items | selectattr('status','equalto','Concluida') | list %}
+{% set atrasadas = abertas | selectattr('atrasada','equalto',true) | list %}
 
-<div class="d-flex gap-2 mb-3 flex-wrap">
-  <span class="bs bs-manutencao"><i class="fa fa-wrench me-1"></i>{{ em_manut|length }} Em Manutenção</span>
-  <span class="bs bs-concluida"><i class="fa fa-check me-1"></i>{{ concluidas|length }} Concluídas</span>
-  <span style="font-size:.78rem;color:var(--gray-400);align-self:center">— {{ items|length }} total</span>
+<div class="kpi-grid mb-4">
+  <div class="kpi-card amber">
+    <div class="kpi-top"><div class="kpi-label-top">Em manutenção</div><div class="kpi-icon-box"><i class="fa fa-wrench"></i></div></div>
+    <div class="kpi-num">{{ abertas|length }}</div>
+    <span class="kpi-delta-text">máquinas paradas</span>
+  </div>
+  <div class="kpi-card red">
+    <div class="kpi-top"><div class="kpi-label-top">Acima de 15 dias</div><div class="kpi-icon-box"><i class="fa fa-triangle-exclamation"></i></div></div>
+    <div class="kpi-num">{{ atrasadas|length }}</div>
+    <span class="kpi-delta-text">exigem acompanhamento</span>
+  </div>
+  <div class="kpi-card green">
+    <div class="kpi-top"><div class="kpi-label-top">Concluídas</div><div class="kpi-icon-box"><i class="fa fa-circle-check"></i></div></div>
+    <div class="kpi-num">{{ concluidas|length }}</div>
+    <span class="kpi-delta-text">no histórico exibido</span>
+  </div>
+  <div class="kpi-card blue">
+    <div class="kpi-top"><div class="kpi-label-top">Custo registrado</div><div class="kpi-icon-box"><i class="fa fa-money-bill-wave"></i></div></div>
+    <div style="font-size:1.45rem;font-weight:750;color:var(--gray-900)">{{ concluidas|sum(attribute='custo')|brl }}</div>
+    <span class="kpi-delta-text">no histórico exibido</span>
+  </div>
+</div>
+
+<div class="tcard mb-4">
+  <div class="tcard-header">
+    <div><div class="tcard-title">Em manutenção</div><div class="tcard-sub">O tempo é contado automaticamente desde o envio</div></div>
+  </div>
+  <div class="table-responsive">
+    <table class="table mb-0">
+      <thead><tr><th>Ferramenta</th><th>Enviada em</th><th>Tempo parado</th><th>Ocorrência</th><th>Status</th><th>Ação</th></tr></thead>
+      <tbody>
+        {% for m in abertas %}
+        <tr>
+          <td><strong>{{ m.ferramenta_label }}</strong></td>
+          <td style="font-size:.84rem;color:var(--gray-500)">{{ m.data_entrada|data_br or '—' }}</td>
+          <td><strong style="color:{{ 'var(--red)' if m.atrasada else 'var(--gray-900)' }}">{{ m.dias_em_manutencao if m.dias_em_manutencao is not none else '—' }}{% if m.dias_em_manutencao is not none %} dia(s){% endif %}</strong></td>
+          <td><span class="bs bs-atencao">{{ m.vezes_manutencao }}ª vez</span></td>
+          <td>
+            {% if m.atrasada %}<span class="bs bs-manutencao"><i class="fa fa-triangle-exclamation me-1"></i>Acima de 15 dias</span>
+            {% else %}<span class="bs bs-manutencao">Em Manutenção</span>{% endif %}
+          </td>
+          <td><a href="{{ url_for('concluir_manutencao', id_=m.id) }}" class="btn btn-ob btn-ob-sm btn-green"><i class="fa fa-check me-1"></i>Concluir</a></td>
+        </tr>
+        {% else %}
+        {{ ui.empty_row(6, 'fa-circle-check', 'Nenhuma máquina está em manutenção.') }}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </div>
 
 <div class="tcard">
+  <div class="tcard-header">
+    <div><div class="tcard-title">Histórico concluído</div><div class="tcard-sub">Custos e serviços efetivamente realizados · últimos {{ limite_historico }} registros</div></div>
+  </div>
   <div class="table-responsive">
     <table class="table mb-0">
-      <thead>
-        <tr><th scope="col">Ferramenta</th><th scope="col">Tipo</th><th scope="col">Descrição</th><th scope="col">Entrada</th><th scope="col">Prev. Retorno</th><th scope="col">Responsável</th><th scope="col">Custo</th><th scope="col">Status</th><th scope="col"></th></tr>
-      </thead>
+      <thead><tr><th>Ferramenta</th><th>Serviço feito</th><th>Loja / oficina</th><th>Custo</th><th>Período</th><th>Tempo</th><th>Vezes na manutenção</th></tr></thead>
       <tbody>
-        {% for m in items %}
+        {% for m in concluidas %}
         <tr>
           <td><strong>{{ m.ferramenta_label }}</strong></td>
-          <td><span class="bs bs-atencao" style="font-size:.75rem">{{ m.tipo }}</span></td>
-          <td style="font-size:.82rem;max-width:200px">{{ (m.descricao or '—')[:60] }}</td>
-          <td style="font-size:.82rem;color:var(--gray-400)">{{ m.data_entrada or '—' }}</td>
-          <td style="font-size:.82rem;color:var(--gray-400)">{{ m.data_retorno_prev or '—' }}</td>
-          <td style="font-size:.82rem">{{ m.responsavel or '—' }}</td>
-          <td style="font-size:.82rem">{% if m.custo %}R$ {{ "%.2f"|format(m.custo|float) }}{% else %}—{% endif %}</td>
-          <td>
-            <span class="bs {{ 'bs-manutencao' if m.status == 'Em Manutenção' else 'bs-concluida' }}">
-              {{ m.status }}
-            </span>
-          </td>
-          <td>
-            {% if m.status == 'Em Manutenção' %}
-            <form method="post" action="{{ url_for('concluir_manutencao', id_=m.id) }}" style="display:inline"
-                  onsubmit="return confirm('Marcar manutenção como concluída e liberar a ferramenta?')">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <button type="submit" class="btn btn-ob-outline btn-ob-sm btn-green" title="Marcar como concluída">
-                <i class="fa fa-check me-1"></i>Concluir
-              </button>
-            </form>
-            {% endif %}
-          </td>
+          <td style="font-size:.84rem;max-width:260px">{{ m.descricao or '—' }}</td>
+          <td style="font-size:.84rem">{{ m.responsavel or '—' }}</td>
+          <td style="font-weight:700;white-space:nowrap">{{ m.custo|brl }}</td>
+          <td style="font-size:.8rem;color:var(--gray-500);white-space:nowrap">{{ m.data_entrada|data_br or '—' }} → {{ m.data_retorno_real|data_br or '—' }}</td>
+          <td style="white-space:nowrap">{{ m.dias_em_manutencao if m.dias_em_manutencao is not none else '—' }}{% if m.dias_em_manutencao is not none %} dia(s){% endif %}</td>
+          <td><span class="bs bs-concluida">{{ m.vezes_manutencao }} vez(es)</span></td>
         </tr>
         {% else %}
-        {{ ui.empty_row(9, 'fa-screwdriver-wrench', 'Nenhuma manutenção registrada. Use o botão de manutenção na página de Ferramentas para registrar.') }}
+        {{ ui.empty_row(7, 'fa-clock-rotate-left', 'Nenhuma manutenção concluída ainda.') }}
         {% endfor %}
       </tbody>
     </table>

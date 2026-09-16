@@ -30,7 +30,7 @@
       <table class="table table-sm mb-0">
         <thead><tr><th scope="col">ID</th><th scope="col">Produto</th><th scope="col">Categoria</th><th scope="col">Disponível</th><th scope="col" style="width:120px">Quantidade no Kit</th></tr></thead>
         <tbody>
-          {% for e in estoque if not e.epi %}{# EPI não entra em kit (entrega via saída avulsa, c/ funcionário+CA) #}
+          {% for e in estoque if not e.epi and (e.tipo_item|default('Estoque')) == 'Estoque' %}{# EPI/Uniforme exigem entrega individual a funcionário #}
           {% set cur_qty = 0 %}
           {% if item and item.itens %}
             {% for i in item.itens %}{% if i.item_id == e.id %}{% set cur_qty = i.quantidade %}{% endif %}{% endfor %}
