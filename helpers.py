@@ -203,23 +203,35 @@ def _estoque_movimento_handler(id_, tipo):
     if not item:
         return _not_found("Item não encontrado.", "estoque", conn)
     is_saida = (tipo == 'saida')
-    is_epi   = is_saida and bool(item.get('epi'))
-    # Saída de material → obra obrigatória (centro de custo). Saída de EPI →
-    # funcionário obrigatório + CA. Entrada não exige nenhum dos dois.
-    obras        = db.get_obras(conn) if (is_saida and not is_epi) else []
-    funcionarios = db.get_funcionarios(conn, status='Ativo') if is_epi else []
+    tipo_item = item.get('tipo_item') or ('EPI' if item.get('epi') else 'Estoque')
+    if item.get('epi') or (item.get('categoria') or '').strip().casefold() == 'epi':
+        tipo_item = 'EPI'
+    elif (item.get('categoria') or '').strip().casefold() in ('uniforme', 'uniformes'):
+        tipo_item = 'Uniforme'
+    is_epi = is_saida and tipo_item == 'EPI'
+    is_uniforme = is_saida and tipo_item == 'Uniforme'
+    entrega_funcionario = is_epi or is_uniforme
+    voltar_endpoint = {
+        'EPI': 'estoque_epis', 'Uniforme': 'estoque_uniformes'
+    }.get(tipo_item, 'estoque')
+    # Material comum sai para obra; EPI e Uniforme saem obrigatoriamente para
+    # um funcionário ativo. Entradas não exigem destino.
+    obras        = db.get_obras(conn) if (is_saida and not entrega_funcionario) else []
+    funcionarios = db.get_funcionarios(conn, status='Ativo') if entrega_funcionario else []
     if request.method == "POST":
         qtd = _safe_float(request.form.get("quantidade"))
         obra_id = funcionario_id = None
         erro = None
         if qtd <= 0:
             erro = "Quantidade deve ser maior que zero."
-        elif is_epi:
+        elif entrega_funcionario:
             funcionario_id = request.form.get("funcionario_id") or None
             if not db._funcionario_id_valida(conn, funcionario_id):
-                erro = "Selecione o funcionário que recebeu o EPI."
-            elif not (item.get('ca') or '').strip():
+                erro = f"Selecione o funcionário que recebeu o {tipo_item}."
+            elif is_epi and not (item.get('ca') or '').strip():
                 erro = "Este EPI está sem CA. Cadastre o CA no item antes de entregar."
+            elif is_uniforme and not (item.get('tamanho') or '').strip():
+                erro = "Este uniforme está sem tamanho. Cadastre o tamanho antes de entregar."
         elif is_saida:
             obra_id = request.form.get("obra_id") or None
             if not db._obra_id_valida(conn, obra_id):
@@ -229,11 +241,9 @@ def _estoque_movimento_handler(id_, tipo):
         else:
             usuario = session.get('nome', session.get('username', 'Sistema'))
             if is_saida:
-                if is_epi:
-                    # Busca o nome direto no banco (não só na lista de Ativos) p/
-                    # sempre registrar a quem o EPI foi entregue na ficha NR-6.
+                if entrega_funcionario:
                     quem = (db.get_funcionario(conn, funcionario_id) or {}).get('nome', 'funcionário')
-                    destino = f"EPI → {quem}"
+                    destino = f"{tipo_item} → {quem}"
                 else:
                     obra_nome = next((o['nome'] for o in obras
                                       if str(o['id']) == str(obra_id)), 'obra')
@@ -248,13 +258,16 @@ def _estoque_movimento_handler(id_, tipo):
             if ok:
                 flash(f"{label} de {qtd:g} {item['unidade']} registrada.", "success")
                 conn.close()
-                return redirect(url_for("estoque"))
+                return redirect(url_for(voltar_endpoint))
             flash(msg, "error")
     historico = db.get_estoque_movimentos_item(conn, id_, 20)
     conn.close()
     return render_template("form_estoque_mov.html", item=item, tipo=label,
                            historico=historico, obras=obras,
-                           funcionarios=funcionarios, is_epi=is_epi)
+                           funcionarios=funcionarios, is_epi=is_epi,
+                           is_uniforme=is_uniforme,
+                           entrega_funcionario=entrega_funcionario,
+                           voltar_endpoint=voltar_endpoint)
 
 
 def _handle_lista_simples(get_fn, insert_fn, delete_fn, singular, plural,
