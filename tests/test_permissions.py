@@ -26,6 +26,32 @@ class TestVisualizacao:
         # user comum não tem perm_obras → redireciona (302) para dashboard
         assert tc.get("/obras").status_code == 302
 
+    def test_dashboard_nao_vaza_custos_de_manutencao_sem_permissao(self, client_user):
+        tc, _csrf, _fid = client_user
+        conn = db.get_conn()
+        cat = conn.execute("SELECT nome FROM categorias_ferramenta LIMIT 1").fetchone()[0]
+        db.insert_ferramenta(conn, {"tipo": cat, "status": "Disponível"})
+        fer = conn.execute(
+            "SELECT id, tipo, numero_tipo FROM ferramentas WHERE tipo=? "
+            "ORDER BY id DESC LIMIT 1", (cat,)
+        ).fetchone()
+        label = f"{fer['tipo']} {fer['numero_tipo']}"
+        db.insert_manutencao(conn, {"ferramenta_id": fer["id"]})
+        mid = conn.execute(
+            "SELECT id FROM manutencoes WHERE ferramenta_id=?", (fer["id"],)
+        ).fetchone()["id"]
+        db.concluir_manutencao(conn, mid, {
+            "descricao": "Serviço Confidencial",
+            "responsavel": "Oficina Confidencial",
+            "custo": "9876.54",
+        })
+        conn.close()
+
+        html = tc.get("/").get_data(as_text=True)
+        assert "Custo em " not in html
+        assert label not in html
+        assert "R$ 9.876,54" not in html
+
 
 class TestDeleteAdminOnly:
     def test_user_nao_exclui_estoque(self, client_user):

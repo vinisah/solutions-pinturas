@@ -40,6 +40,12 @@ class TestCriarPedido:
         cnt = conn.execute("SELECT COUNT(*) FROM pedido_itens WHERE pedido_id=?", (pid,)).fetchone()[0]
         assert cnt == 2
 
+    @pytest.mark.parametrize("quantidade", [-1, 0, "nan", "inf", "abc", 1_000_001])
+    def test_quantidade_invalida_levanta(self, conn, quantidade):
+        itens = [{"nome": "Item inválido", "quantidade": quantidade, "unidade": "UN"}]
+        with pytest.raises(ValidationError, match="Quantidade"):
+            db.criar_pedido(conn, "Pedro", None, "", "", itens, "user")
+
 
 class TestConfirmarItensPedido:
     def _criar_pedido_com_itens(self, conn, n_itens=2):
@@ -92,3 +98,37 @@ class TestConfirmarItensPedido:
             "SELECT motivo_falta FROM pedido_itens WHERE id=?", (item_ids[0],)
         ).fetchone()
         assert row["motivo_falta"] == "Sem fornecedor"
+
+    def test_nao_aceita_entrega_acima_da_solicitada(self, conn):
+        pid, item_ids = self._criar_pedido_com_itens(conn, 1)
+        with pytest.raises(ValidationError, match="entre 0 e 1"):
+            db.confirmar_itens_pedido(conn, pid, [{
+                "item_id": item_ids[0], "status_item": "Atendido",
+                "quantidade_atendida": 2,
+            }])
+
+    def test_nao_aceita_parcial_com_quantidade_total(self, conn):
+        pid, item_ids = self._criar_pedido_com_itens(conn, 1)
+        with pytest.raises(ValidationError, match="Item parcial"):
+            db.confirmar_itens_pedido(conn, pid, [{
+                "item_id": item_ids[0], "status_item": "Parcial",
+                "quantidade_atendida": 1,
+            }])
+
+    def test_nao_aceita_falta_com_quantidade_entregue(self, conn):
+        pid, item_ids = self._criar_pedido_com_itens(conn, 1)
+        with pytest.raises(ValidationError, match="marcado como falta"):
+            db.confirmar_itens_pedido(conn, pid, [{
+                "item_id": item_ids[0], "status_item": "Falta",
+                "quantidade_atendida": 0.5,
+            }])
+
+    def test_atendido_sem_quantidade_assume_total_solicitado(self, conn):
+        pid, item_ids = self._criar_pedido_com_itens(conn, 1)
+        db.confirmar_itens_pedido(conn, pid, [{
+            "item_id": item_ids[0], "status_item": "Atendido",
+        }])
+        qtd = conn.execute(
+            "SELECT quantidade_atendida FROM pedido_itens WHERE id=?", (item_ids[0],)
+        ).fetchone()[0]
+        assert qtd == 1

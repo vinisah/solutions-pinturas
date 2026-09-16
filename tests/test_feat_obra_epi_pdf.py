@@ -321,14 +321,18 @@ class TestUltraReviewFixes:
                       [{"tipo": "Estoque", "item_id": eid, "item_nome": "Tinta", "quantidade": 1}])
         assert conn.execute("SELECT COUNT(*) FROM kits WHERE nome='KitOK'").fetchone()[0] == 1
 
-    def test_delete_funcionario_com_epi_bloqueado(self, conn):
+    def test_delete_funcionario_com_epi_fica_retido_cinco_anos(self, conn):
         eid = _ins_estoque(conn, produto="Bota", epi=1, ca="CA-2", qtd=10)
         fid = _ins_func(conn)
         conn.commit()
         db.registrar_saida_estoque(conn, eid, 1, "EPI", "", "u", funcionario_id=fid)
         conn.commit()
-        with pytest.raises(ValidationError):
-            db.delete_funcionario(conn, fid)
+        db.delete_funcionario(conn, fid)
+        assert db.get_funcionario(conn, fid) == {}  # some da operação
+        retido = db.get_funcionario_retido(conn, fid)
+        assert retido["status"] == "Desligado"
+        assert retido["excluido_em"] and retido["reter_ate"]
+        assert db.get_epi_entregas(conn, fid)[0]["produto"] == "Bota"
 
     def test_delete_obra_com_custo_bloqueado(self, conn):
         eid = _ins_estoque(conn, qtd=10, preco=5.0)
