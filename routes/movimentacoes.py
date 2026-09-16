@@ -8,6 +8,7 @@ import auth
 from helpers import _conn, _audit, _hoje, _pdf_response, _data_br
 from pdf_nf import build_nf_pdf
 from constants import EMPRESA
+from exceptions import DomainError
 
 # Quantos tokens de formulário já consumidos manter na sessão (anti re-POST).
 _MAX_MOV_TOKENS = 20
@@ -137,8 +138,11 @@ def register(app):
     def concluir_movimentacao(id_):
         # Conclusão individual (legado / item avulso). Devolução em lote usa /devolver.
         conn = _conn()
-        db.concluir_movimentacao(conn, id_)
-        flash("Movimentação concluída — ferramenta retornou à origem.", "success")
+        alterada = db.concluir_movimentacao(conn, id_)
+        if alterada:
+            flash("Movimentação concluída — ferramenta retornou à origem.", "success")
+        else:
+            flash("Movimentação inexistente ou já concluída — nada foi alterado.", "warning")
         conn.close()
         return redirect(url_for("movimentacoes"))
 
@@ -171,6 +175,64 @@ def register(app):
                     flash(f"{devolvidas} ferramenta(s) devolvida(s). Lote concluído.", "success")
                 return redirect(url_for("movimentacoes"))
             return render_template("devolucao_lote.html", lote=lote)
+        finally:
+            conn.close()
+
+    @app.route("/movimentacoes/editar/<lote_id>", methods=["GET", "POST"])
+    @auth.login_required
+    @auth.perm_required('movimentacoes')
+    def editar_lote(lote_id):
+        # Editar = corrigir um lote fresco: incluir ferramenta esquecida ou remover
+        # a que entrou por engano — SEM virar devolução (que sujaria o histórico).
+        # Adicionar: qualquer usuário com permissão. Remover/corrigir: SÓ admin.
+        conn = _conn()
+        try:
+            lote = db.get_lote(conn, lote_id)
+            if not lote:
+                flash("Lote não encontrado.", "warning")
+                return redirect(url_for("movimentacoes"))
+            if lote["status"] != "Ativa":
+                flash("Este lote já foi concluído — não há o que editar.", "info")
+                return redirect(url_for("movimentacoes"))
+            is_admin = session.get('role') == 'admin'
+            is_priv  = is_admin or (session.get('permissions') or {}).get('funcionarios')
+            # Não-privilegiado só edita movimentação no PRÓPRIO nome (mesma regra
+            # da Nova Movimentação) — senão adicionaria ferramenta atribuindo a
+            # retirada a outro funcionário (responsável herdado do lote).
+            if not is_priv and lote.get("responsavel_id") != session.get("funcionario_id"):
+                flash("Você só pode editar movimentações no seu próprio nome.", "error")
+                return redirect(url_for("movimentacoes"))
+            if request.method == "POST":
+                # isdigit() já aqui: id não-numérico adulterado não vira ValueError
+                # cru lá no int() do banco (que a rota não pegava → 500).
+                adicionar = [f.strip() for f in request.form.getlist("adicionar_ids") if f.strip().isdigit()]
+                corrigir  = [int(x) for x in request.form.getlist("corrigir") if x.isdigit()]
+                if corrigir and not is_admin:
+                    flash("Apenas o administrador pode remover/corrigir ferramentas do lote.", "error")
+                    return redirect(url_for("editar_lote", lote_id=lote_id))
+                if not adicionar and not corrigir:
+                    flash("Nada foi alterado.", "info")
+                    return redirect(url_for("movimentacoes"))
+                try:
+                    add, corr = db.editar_lote(conn, lote_id, adicionar=adicionar,
+                                               corrigir=corrigir, quem=session.get('nome', ''))
+                # DomainError cobre ValidationError/NotFound/FerramentaNotFound;
+                # ValueError é defesa extra. Antes só pegava ValidationError, então
+                # ferramenta apagada entre load e POST caía em 500 e descartava
+                # as correções em silêncio.
+                except (DomainError, ValueError) as e:
+                    flash(str(e) or "Não foi possível editar o lote.", "error")
+                    return redirect(url_for("editar_lote", lote_id=lote_id))
+                _audit(conn, f"EDITAR_LOTE lote={lote_id} add={add} corrigidas={corr} "
+                             f"por={session.get('username','?')}")
+                partes = []
+                if add:  partes.append(f"{add} adicionada(s)")
+                if corr: partes.append(f"{corr} corrigida(s)")
+                flash("Lote atualizado: " + " e ".join(partes) + ".", "success")
+                return redirect(url_for("movimentacoes"))
+            disponiveis = db.get_ferramentas(conn, status="Disponível")
+            return render_template("editar_lote.html", lote=lote,
+                                   disponiveis=disponiveis, is_admin=is_admin)
         finally:
             conn.close()
 

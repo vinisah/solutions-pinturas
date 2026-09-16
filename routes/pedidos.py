@@ -3,7 +3,7 @@ from flask import render_template, request, redirect, url_for, flash, session, j
 
 import database as db
 import auth
-from helpers import _conn, _audit, _safe_int, _safe_float
+from helpers import _conn, _audit, _safe_int
 from constants import PedidoItemStatus
 
 
@@ -59,7 +59,7 @@ def register(app):
                             continue
                         itens.append({
                             "nome":       nome,
-                            "quantidade": _safe_float(quantidades[i] if i < len(quantidades) else 1, 1),
+                            "quantidade": quantidades[i] if i < len(quantidades) else 1,
                             "unidade":    unidades[i] if i < len(unidades) else "UN",
                             "tipo":       tipos[i]    if i < len(tipos)    else "outro",
                             "item_id":    _safe_int(item_ids[i], None) if i < len(item_ids) else None,
@@ -116,8 +116,8 @@ def register(app):
             confirmacoes = []
             for item in pedido["itens"]:
                 item_id      = item["id"]
-                item_status  = request.form.get(f"status_{item_id}", PedidoItemStatus.ATENDIDO)
-                qty_atendida = _safe_float(request.form.get(f"qtd_atendida_{item_id}", ""), None)
+                item_status  = request.form.get(f"status_{item_id}")
+                qty_atendida = request.form.get(f"qtd_atendida_{item_id}", "")
                 motivo       = request.form.get(f"motivo_{item_id}", "").strip()
                 confirmacoes.append({
                     "item_id":             item_id,

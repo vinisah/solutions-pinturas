@@ -1,5 +1,4 @@
 """routes.ferramentas — CRUD ferramentas + componentes + manutenções + categorias/marcas."""
-import datetime
 from flask import render_template, request, redirect, url_for, flash
 
 import database as db
@@ -97,7 +96,7 @@ def register(app):
     @app.route("/ferramentas/excluir/<int:id_>", methods=["POST"])
     @auth.admin_required
     def excluir_ferramenta(id_):
-        """Admin-only. Cascade total: componentes + manutencoes + movimentacoes."""
+        """Admin-only. Preserva manutenções concluídas como histórico."""
         conn = _conn()
         try:
             try:
@@ -106,11 +105,14 @@ def register(app):
                 flash(str(e), "warning")
                 return redirect(url_for("ferramentas"))
             r = summary['removed']
+            p = summary['preserved']
             _audit(conn, (f"DELETE ferramenta id={id_} {summary['label']} "
-                          f"+cascade(comp={r['componentes']},manut={r['manutencoes']},mov={r['movimentacoes']})"))
+                          f"+cascade(comp={r['componentes']},mov={r['movimentacoes']}) "
+                          f"+preserva_manut={p['manutencoes']}"))
             flash((f"Ferramenta '{summary['label']}' excluida. "
-                   f"Removidos: {r['componentes']} componente(s), {r['manutencoes']} manutencao(oes), "
-                   f"{r['movimentacoes']} movimentacao(oes)."), "success")
+                   f"Removidos: {r['componentes']} componente(s) e "
+                   f"{r['movimentacoes']} movimentacao(oes). "
+                   f"Preservadas: {p['manutencoes']} manutencao(oes)."), "success")
         except Exception as e:
             import logging
             logging.exception("delete ferramenta falhou")
@@ -176,9 +178,13 @@ def register(app):
     @auth.perm_required('ferramentas')
     def manutencoes():
         conn = _conn()
-        items = db.get_manutencoes(conn, limit=100)
+        # Pendências nunca são paginadas: nenhuma máquina pode perder o botão
+        # de conclusão quando o histórico crescer. Só os encerrados têm limite.
+        abertas = db.get_manutencoes(conn, status="Em Manutenção", limit=None)
+        concluidas = db.get_manutencoes(conn, status="Concluida", limit=100)
         conn.close()
-        return render_template("manutencoes.html", items=items)
+        return render_template("manutencoes.html", abertas=abertas,
+                               concluidas=concluidas, limite_historico=100)
 
     @app.route("/ferramentas/<int:id_>/manutencao/nova", methods=["GET", "POST"])
     @auth.login_required
@@ -189,30 +195,46 @@ def register(app):
         if not ferramenta:
             return _not_found("Ferramenta não encontrada.", "ferramentas", conn)
         if request.method == "POST":
-            if ferramenta.get("status") == "Em Uso":
+            try:
+                db.insert_manutencao(conn, {"ferramenta_id": id_})
+            except db.ValidationError as e:
                 conn.close()
-                flash("Ferramenta está em uso (em campo) — registre a devolução antes de enviar para manutenção.", "error")
-                return redirect(url_for("ferramentas", status="Em Uso"))
-            form_data = request.form.to_dict()
-            form_data["ferramenta_id"]    = id_
-            form_data["ferramenta_label"] = ferramenta.get("label", "")
-            db.insert_manutencao(conn, form_data)
-            flash(f"{ferramenta['label']} registrada em manutenção.", "success")
+                flash(str(e), "error")
+                return redirect(url_for("ferramentas"))
+            _audit(conn, f"MANUT_ENVIO ferr={id_} {ferramenta.get('label', '?')}")
             conn.close()
-            return redirect(url_for("ferramentas"))
+            flash(f"{ferramenta['label']} enviada para manutenção.", "success")
+            return redirect(url_for("manutencoes"))
         conn.close()
-        return render_template("form_manutencao.html", ferramenta=ferramenta,
-                               today=datetime.date.today().isoformat())
+        return render_template("form_manutencao.html", ferramenta=ferramenta)
 
-    @app.route("/manutencoes/<int:id_>/concluir", methods=["POST"])
+    @app.route("/manutencoes/<int:id_>/concluir", methods=["GET", "POST"])
     @auth.login_required
     @auth.perm_required('ferramentas')
     def concluir_manutencao(id_):
         conn = _conn()
-        db.concluir_manutencao(conn, id_)
+        manutencao = db.get_manutencao(conn, id_)
+        if not manutencao:
+            return _not_found("Manutenção não encontrada.", "manutencoes", conn)
+        if manutencao.get("status") == "Concluida":
+            conn.close()
+            flash("Esta manutenção já foi concluída.", "warning")
+            return redirect(url_for("manutencoes"))
+        if request.method == "POST":
+            form_data = request.form.to_dict()
+            try:
+                db.concluir_manutencao(conn, id_, form_data)
+            except db.ValidationError as e:
+                conn.close()
+                flash(str(e), "error")
+                return redirect(url_for("concluir_manutencao", id_=id_))
+            _audit(conn, (f"MANUT_CONCLUIR id={id_} ferr={manutencao.get('ferramenta_id')} "
+                          f"custo={form_data.get('custo', '')}"))
+            conn.close()
+            flash("Manutenção concluída — dados registrados e ferramenta liberada.", "success")
+            return redirect(url_for("manutencoes"))
         conn.close()
-        flash("Manutenção concluída — ferramenta liberada.", "success")
-        return redirect(url_for("manutencoes"))
+        return render_template("concluir_manutencao.html", manutencao=manutencao)
 
     # ── Listas simples: categorias + marcas ───────────────────────
     @app.route("/ferramentas/categorias", methods=["GET", "POST"])

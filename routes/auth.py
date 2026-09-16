@@ -137,7 +137,12 @@ def register(app):
                     if not ok:
                         flash(f"Senha fraca: {msg}", "error")
                         return render_template("form_usuario.html", item=item, acao="Editar", funcionarios=funcs)
-                db.update_usuario(conn, id_, form_data)
+                try:
+                    db.update_usuario(conn, id_, form_data)
+                except db.ValidationError as e:
+                    flash(str(e), "error")
+                    return render_template("form_usuario.html", item=item,
+                                           acao="Editar", funcionarios=funcs)
                 # SEC-06: força re-login com permissões/estado novos — MAS não derruba
                 # a própria sessão do admin que está editando a si mesmo (a re-checagem
                 # de _check_session já re-hidrata role/perms a cada request).
