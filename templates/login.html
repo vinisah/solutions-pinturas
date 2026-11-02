@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Login — Solutions Pinturas</title>
+  <title>Entrar · {{ app_name }}</title>
   <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/favicon.png') }}?v=3">
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/favicon.png') }}?v=3">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/icones.css') }}?v={{ asset_v }}">
   <style>
     :root {
       --amber: #F5A623; --amber-dark: #D4891A; --amber-light: #FDF3E3;
@@ -86,18 +86,20 @@
       font-size: 11.5px; color: var(--gray-400);
     }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/design.css') }}?v={{ asset_v }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/interface.css') }}?v={{ asset_v }}">
 </head>
-<body>
+<body class="login-page">
 <div class="login-wrap">
   <div class="login-logo">
-    <img src="{{ url_for('static', filename='img/logo-branca.png') }}"
+    <img src="{{ url_for('static', filename='img/logo-preta.jpg') }}"
          alt="Solutions Pinturas" class="login-logo-img">
     <p>Sistema de Logística</p>
   </div>
 
   <div class="login-card">
-    <div class="login-title">Entrar no sistema</div>
-    <div class="login-sub">Acesso restrito a usuários autorizados.</div>
+    <h1 class="login-title">Entrar no sistema</h1>
+    <div class="login-sub">{{ app_name }} · Logística e Gestão.<br>Acesso restrito a usuários autorizados.</div>
 
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% for cat, msg in messages %}
@@ -110,19 +112,19 @@
       {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
 
       <div class="form-group">
-        <label class="form-label">Usuário</label>
+        <label class="form-label" for="login-username">Usuário</label>
         <div class="input-wrap">
           <i class="fa fa-user input-icon"></i>
-          <input type="text" name="username" class="form-control"
+          <input type="text" id="login-username" name="username" class="form-control"
                  placeholder="seu.usuario" autocomplete="username" autofocus required>
         </div>
       </div>
 
       <div class="form-group" style="margin-bottom:20px">
-        <label class="form-label">Senha</label>
+        <label class="form-label" for="login-password">Senha</label>
         <div class="input-wrap">
           <i class="fa fa-lock input-icon"></i>
-          <input type="password" name="password" class="form-control"
+          <input type="password" id="login-password" name="password" class="form-control"
                  placeholder="••••••••" autocomplete="current-password" required>
         </div>
       </div>
@@ -134,10 +136,10 @@
   </div>
 
   <div class="login-footer">
-    <a href="{{ url_for('registro') }}" style="color:var(--amber);font-weight:600;text-decoration:none;font-size:13px">
+    <a href="{{ url_for('registro') }}" style="color:var(--amber-dark);font-weight:600;text-decoration:none;font-size:13px">
       <i class="fa fa-user-plus" style="margin-right:4px"></i>Solicitar acesso ao sistema
     </a>
-    <div style="margin-top:8px">Solutions Pinturas &copy; {{ 2026 }} &mdash; Acesso seguro</div>
+    <div style="margin-top:8px">Solutions Pinturas &copy; {{ 2026 }} · Acesso seguro</div>
   </div>
 </div>
 </body>

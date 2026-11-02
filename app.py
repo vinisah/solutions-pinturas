@@ -28,13 +28,25 @@ from urllib.parse import urlparse
 
 import database as db
 import auth
+import permissoes
 from constants import MAX_UPLOAD_BYTES
 from exceptions import DomainError, NotFoundError, ValidationError
 from rate_limiter import RateLimiter
 import routes as routes_pkg
+from runtime_config import APP_NAME, HOST, PORT, INSTANCE_ID, SESSION_COOKIE_NAME
+from brasil import data_hora_br, numero_br
+from formularios import token_operacao
 
-PORT = 5000
 app  = Flask(__name__)
+app.config['SESSION_COOKIE_NAME'] = SESSION_COOKIE_NAME
+app.jinja_env.filters['data_hora_br'] = data_hora_br
+app.jinja_env.filters['numero_br'] = numero_br
+
+
+@app.get('/_health')
+def installation_health():
+    """Identifica esta instalação para o iniciador, sem expor caminhos ou dados."""
+    return {'application': APP_NAME, 'instance': INSTANCE_ID}
 
 
 # ═══ SECRET KEY ════════════════════════════════════════════════════
@@ -202,12 +214,23 @@ def add_security_headers(response):
 @app.context_processor
 def inject_globals():
     return {
+        'app_name': APP_NAME,
+        'can': auth.can,
+        'can_route': auth.can_route,
+        'permissoes_catalogo': permissoes.MODULOS,
+        'permissoes_rotulos': permissoes.ROTULOS,
+        'permissoes_do_usuario': permissoes.resumo_formulario,
+        'permissoes_dependencias': {p: sorted(permissoes.normalizar([p]) - {p}) for p in permissoes.TODAS},
+        'pode_operar': auth.pode_operar,
+        'pode_comprovante': auth.pode_comprovante,
+        'operacao_token': token_operacao(),
         'current_user': {
             'id':          session.get('user_id'),
             'nome':        session.get('nome', ''),
             'username':    session.get('username', ''),
             'role':        session.get('role', ''),
             'permissions': session.get('permissions', {}),
+            'funcionario_id': session.get('funcionario_id'),
         },
         'csrf_token': auth.get_csrf_token(),
         'csp_nonce':  g.csp_nonce,
@@ -224,7 +247,20 @@ def _asset_version():
     # navegador (cache de 1 ano segurava o JS velho e as telas novas quebravam).
     try:
         paths = (os.path.join(app.static_folder, "css", "base.css"),
-                 os.path.join(app.static_folder, "js", "base.js"))
+                 os.path.join(app.static_folder, "css", "design.css"),
+                 os.path.join(app.static_folder, "js", "base.js"),
+                 os.path.join(app.static_folder, "css", "permissoes.css"),
+                 os.path.join(app.static_folder, "js", "permissoes.js"),
+                 os.path.join(app.static_folder, "css", "epi.css"),
+                 os.path.join(app.static_folder, "js", "epi.js"),
+                 os.path.join(app.static_folder, "css", "estoque-cadastro.css"),
+                 os.path.join(app.static_folder, "js", "estoque-cadastro.js"),
+                 os.path.join(app.static_folder, "css", "dashboard.css"),
+                 os.path.join(app.static_folder, "css", "interface.css"),
+                 os.path.join(app.static_folder, "js", "interface.js"),
+                 os.path.join(app.static_folder, "css", "icones.css"),
+                 os.path.join(app.static_folder, "css", "visual.css"),
+                 os.path.join(app.static_folder, "js", "visual.js"))
         return str(int(max(os.path.getmtime(p) for p in paths)))
     except OSError:
         return "1"
@@ -303,9 +339,9 @@ routes_pkg.register_all(app)
 if __name__ == "__main__":
     db.init_db(seed=not os.path.exists("data.db"))
     print("=" * 55)
-    print("  SOLUTIONS PINTURAS — Sistema de Logística v3")
+    print("  SOLUTIONS PINTURAS | Sistema de Logística v3")
     print("  Banco: SQLite local (data.db)")
     print(f"  Acesse: http://localhost:{PORT}")
     print("  Login: admin  [senha nas configurações do sistema]")
     print("=" * 55)
-    app.run(host="0.0.0.0", port=PORT, debug=False)
+    app.run(host=HOST, port=PORT, debug=False)

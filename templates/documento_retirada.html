@@ -4,7 +4,7 @@
 
 {% block extra_head %}
 <style>
-  /* Nota fiscal sempre em tema claro — documento oficial precisa de contraste
+  /* Nota fiscal sempre em tema claro · documento oficial precisa de contraste
      legível e impressão consistente, independente da preferência do usuário.
      Espelha o layout do PDF (pdf_nf.build_nf_pdf): cabeçalho empresa + caixa do
      documento, bloco do destinatário, tabela de itens, rodapé e assinaturas. */
@@ -60,7 +60,7 @@
   }
 
   @media print {
-    /* esconde toda a moldura do app — imprime só a nota */
+    /* esconde toda a moldura do app · imprime só a nota */
     .sidebar, .topbar, .no-print, .ph { display:none !important; }
     .main, .content { margin:0 !important; padding:0 !important; }
     .nf { border:none !important; box-shadow:none !important; max-width:none !important;
@@ -77,25 +77,48 @@
 
 {% block content %}
 <div class="no-print" style="display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap">
-  <a href="{{ url_for('movimentacoes') }}" class="btn-ob-outline">
+  {% if current_user.role == 'admin' or can('movimentacoes.ver') or false %}
+  {% if can_route('movimentacoes') %}<a href="{{ url_for('movimentacoes') }}" class="btn-ob-outline">
     <i class="fa fa-arrow-left"></i> Movimentações
-  </a>
-  <a href="{{ url_for('documentos') }}" class="btn-ob-outline">
+  </a>{% endif %}
+  {% endif %}
+  {% if can_route('documentos') %}<a href="{{ url_for('documentos') }}" class="btn-ob-outline">
     <i class="fa fa-file-lines"></i> Todos os Documentos
-  </a>
+  </a>{% endif %}
   <div style="flex:1"></div>
   <button type="button" onclick="window.print()" class="btn-ob">
     <i class="fa fa-print"></i> Imprimir
   </button>
-  <a href="{{ url_for('documento_retirada_pdf', mov_id=doc.movimentacao_id) }}" class="btn-ob-outline">
+  {% if can_route('documento_retirada_pdf') %}<a href="{{ url_for('documento_retirada_pdf', mov_id=doc.movimentacao_id, revisao=doc.versao) }}" class="btn-ob-outline">
     <i class="fa fa-file-pdf"></i> Baixar PDF
-  </a>
+  </a>{% endif %}
 </div>
 
-{# Retrocompat: documentos antigos não têm itens_json — usa ferramenta_label #}
+{% if doc.historico %}
+<details class="no-print" style="margin-bottom:16px">
+  <summary>Histórico de versões do comprovante</summary>
+  <ul>
+    {% for versao in doc.historico %}
+    <li>{% if can_route('documento_retirada') %}<a href="{{ url_for('documento_retirada', mov_id=doc.movimentacao_id, revisao=versao.versao) }}">Versão {{ versao.versao }}</a>{% endif %}
+      · {{ versao.criado_em|data_hora_br }} · {{ versao.usuario or 'Autor não registrado' }}
+      {% if versao.justificativa %}<br>{{ versao.justificativa }}{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% if can_route('documento_retirada') %}<a href="{{ url_for('documento_retirada', mov_id=doc.movimentacao_id) }}">Consultar versão atual</a>{% endif %}
+</details>
+{% endif %}
+
+{# Retrocompat: documentos antigos não têm itens_json · usa ferramenta_label #}
 {% set itens = doc.itens if doc.itens else [{'label': doc.ferramenta_label, 'origem': doc.origem}] %}
 
 <div class="nf">
+  <p><strong>Versão {{ doc.versao }} · situação atual: {{ doc.situacao_atual }}</strong></p>
+  {% if doc.situacao_atual == 'Anulado' %}
+  <p><strong>ANULADO · mantido apenas para consulta do histórico.</strong></p>
+  {% endif %}
+  {% if doc.versao_historica %}
+  <p><strong>VERSÃO HISTÓRICA · substituída pela versão {{ doc.versao_atual }}.</strong></p>
+  {% endif %}
   <div class="nf-header">
     <div>
       <div class="nf-emp-name">{{ empresa.nome_fantasia or empresa.razao_social }}</div>
@@ -111,7 +134,7 @@
       <div class="lbl">Documento</div>
       <div class="title">Comprovante de Retirada</div>
       <div class="meta">Nº {{ doc.numero }}</div>
-      <div class="meta">Data: {{ (doc.data or (doc.timestamp[:10] if doc.timestamp else '')) | data_br or '—' }}</div>
+      <div class="meta">Data: {{ (doc.data or (doc.timestamp[:10] if doc.timestamp else '')) | data_br or 'Não informado' }}</div>
     </div>
   </div>
 
@@ -119,7 +142,7 @@
 
   <div class="nf-dest">
     <div class="lbl">Responsável</div>
-    <div class="ln">{{ doc.responsavel or '—' }}</div>
+    <div class="ln">{{ doc.responsavel or 'Não informado' }}</div>
     {% if doc.destino %}<div class="ln">Destino: {{ doc.destino }}</div>{% endif %}
   </div>
 
@@ -130,11 +153,11 @@
     <tbody>
       {% for it in itens %}
       <tr>
-        <td>{{ it.label or '—' }}</td>
-        <td>{{ it.origem or '—' }}</td>
+        <td>{{ it.label or 'Não informado' }}</td>
+        <td>{{ it.origem or 'Não informado' }}</td>
       </tr>
       {% else %}
-      <tr><td colspan="2">—</td></tr>
+      <tr><td colspan="2">Não informado</td></tr>
       {% endfor %}
     </tbody>
   </table>

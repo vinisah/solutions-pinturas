@@ -1,16 +1,16 @@
-"""routes.admin — cadastros, setup, exportações CSV, force-disconnect."""
+"""routes.admin. cadastros, setup, exportações CSV, force-disconnect."""
 from flask import render_template, request, redirect, url_for, flash, session
 
 import database as db
 import auth
-from helpers import _conn, _exportar_handler, _audit
+from helpers import _conn, _exportar_handler, _audit, _data_br
 
 
 def register(app):
 
     @app.route("/cadastros")
     @auth.login_required
-    @auth.perm_required('cadastros')
+    @auth.permission_required('cadastros.ver')
     def cadastros():
         conn = _conn()
         total_f    = len(db.get_ferramentas(conn))
@@ -38,7 +38,7 @@ def register(app):
     def lixeira_restaurar(id_):
         conn = _conn()
         try:
-            res = db.restaurar_lixeira(conn, id_)
+            res = db.restaurar_lixeira(conn, id_, quem=session.get('nome', ''))
             _audit(conn, f"LIXEIRA_RESTAURAR lix={id_} -> {res}")
         finally:
             conn.close()
@@ -58,7 +58,7 @@ def register(app):
     # ── Kits: criação fixa (Central de Cadastros) ─────────────────
     @app.route("/cadastros/kits")
     @auth.login_required
-    @auth.perm_required('cadastros')
+    @auth.permission_required('kits.gerenciar')
     def cadastros_kits():
         conn = _conn()
         kits_list = db.get_kits(conn)
@@ -67,30 +67,41 @@ def register(app):
 
     @app.route("/cadastros/kits/novo", methods=["GET", "POST"])
     @auth.login_required
-    @auth.perm_required('cadastros')
+    @auth.permission_required('kits.gerenciar')
     def cadastros_kit_novo():
         conn = _conn()
-        if request.method == "POST":
-            form_data = request.form.to_dict()
-            itens = []
-            for estoque_item in db.get_estoque(conn):
-                from helpers import _safe_int
-                qty = _safe_int(request.form.get(f"estoque_{estoque_item['id']}"))
-                if qty > 0:
-                    itens.append({"tipo": "Estoque", "item_id": estoque_item["id"],
-                                  "item_nome": estoque_item["produto"], "quantidade": qty})
-            db.insert_kit(conn, form_data, itens)
-            _audit(conn, f"KIT_CRIAR nome={form_data.get('nome','?')} itens={len(itens)}")
-            flash("Kit criado! Os itens são fixos e não poderão ser alterados.", "success")
+        try:
+            if request.method == 'POST':
+                from services.estoque import numero
+                from formularios import validar_operacao
+                from exceptions import ValidationError
+                try:
+                    itens = []
+                    for field, raw in request.form.items():
+                        if not field.startswith('estoque_'):
+                            continue
+                        qty = numero(raw or 0, 'Quantidade na composição do kit')
+                        if not qty:
+                            continue
+                        try:
+                            estoque_id = int(field.removeprefix('estoque_'))
+                        except ValueError:
+                            raise ValidationError('Item selecionado inválido.') from None
+                        itens.append({'tipo': 'Estoque', 'item_id': estoque_id, 'quantidade': qty})
+                    db.insert_kit(conn, request.form.to_dict(), itens, chave=validar_operacao())
+                except ValidationError as exc:
+                    flash(str(exc), 'error')
+                else:
+                    _audit(conn, f"KIT_CRIAR nome={request.form.get('nome','?')} itens={len(itens)}")
+                    flash('Kit criado com a composição informada.', 'success')
+                    return redirect(url_for('cadastros_kits'))
+            estoque_list = db.get_estoque(conn)
+            return render_template('form_kit.html', item=None, acao='Criar', estoque=estoque_list)
+        finally:
             conn.close()
-            return redirect(url_for("cadastros_kits"))
-        estoque_list = db.get_estoque(conn)
-        conn.close()
-        return render_template("form_kit.html", item=None, acao="Criar",
-                               estoque=estoque_list)
 
     @app.route("/cadastros/kits/excluir/<int:id_>", methods=["POST"])
-    @auth.admin_required
+    @auth.permission_required('kits.excluir')
     def excluir_kit(id_):
         conn = _conn()
         try:
@@ -136,7 +147,7 @@ def register(app):
             if not row:
                 flash("Sessão não encontrada (pode já ter sido encerrada).", "warning")
                 return redirect(url_for("setup"))
-            # Permite encerrar a própria sessão também — admin sabe o que faz
+            # Permite encerrar a própria sessão também. admin sabe o que faz
             removed = db.delete_session_by_id(conn, session_id, owner_user_id=None)
             if removed:
                 _audit(conn, f"FORCE_LOGOUT session_id={session_id} user_id={row['user_id']} ip={row['ip']}")
@@ -154,7 +165,7 @@ def register(app):
     # ── Exportação CSV ────────────────────────────────────────────
     @app.route("/exportar/ferramentas")
     @auth.login_required
-    @auth.perm_required('ferramentas')
+    @auth.permission_required('ferramentas.ver')
     def exportar_ferramentas():
         return _exportar_handler(
             db.get_ferramentas,
@@ -162,74 +173,76 @@ def register(app):
              "Observações", "Cadastro"],
             lambda i: [i["id"], i["label"], i.get("marca", ""), i["status"],
                        i["local"], i["responsavel_nome"], i["observacoes"],
-                       i.get("data_cadastro", "")],
+                       _data_br(i.get("data_cadastro", ""))],
             "ferramentas.csv",
         )
 
     @app.route("/exportar/estoque")
     @auth.login_required
-    @auth.perm_required('estoque')
+    @auth.permission_required('estoque.ver')
     def exportar_estoque():
+        from services.exportacoes import linha_estoque
+        financeiro = auth.can('estoque.financeiro')
+        colunas = ["ID", "Produto", "Categoria", "Unidade", "Quantidade", "Mínimo"]
+        if financeiro:
+            colunas.extend(["Preço Unit.", "Total"])
+        colunas.append("Fornecedor")
         return _exportar_handler(
             db.get_estoque,
-            ["ID", "Produto", "Categoria", "Unidade", "Quantidade", "Mínimo",
-             "Preço Unit.", "Total", "Fornecedor"],
-            lambda i: [i["id"], i["produto"], i["categoria"], i["unidade"],
-                       i["quantidade"], i["estoque_min"], i["preco_unit"],
-                       round(float(i["quantidade"] or 0) * float(i["preco_unit"] or 0), 2),
-                       i["fornecedor"]],
+            colunas,
+            lambda i: linha_estoque(i, financeiro=financeiro),
             "estoque.csv",
         )
 
     @app.route("/exportar/obras")
     @auth.login_required
-    @auth.perm_required('obras')
+    @auth.permission_required('obras.ver')
     def exportar_obras():
         return _exportar_handler(
             db.get_obras,
             ["ID", "Obra", "Cliente", "Endereço", "Status", "Início", "Fim",
              "Valor", "Equipe"],
             lambda i: [i["id"], i["nome"], i["cliente"], i["endereco"], i["status"],
-                       i["data_inicio"], i["data_fim"], i["valor"], i["equipe"]],
+                       _data_br(i["data_inicio"]), _data_br(i["data_fim"]), i["valor"] if auth.can('obras.financeiro') else "", i["equipe"]],
             "obras.csv",
         )
 
     @app.route("/exportar/funcionarios")
     @auth.login_required
-    @auth.perm_required('funcionarios')
+    @auth.permission_required('funcionarios.ver')
     def exportar_funcionarios():
         return _exportar_handler(
             db.get_funcionarios,
             ["ID", "Nome", "Função", "Telefone", "E-mail", "Status", "Admissão"],
             lambda i: [i["id"], i["nome"], i.get("funcao", ""), i.get("telefone", ""),
-                       i.get("email", ""), i["status"], i.get("data_admissao", "")],
+                       i.get("email", ""), i["status"], _data_br(i.get("data_admissao", ""))],
             "funcionarios.csv",
         )
 
     @app.route("/exportar/movimentacoes")
     @auth.login_required
-    @auth.perm_required('movimentacoes')
+    @auth.permission_required('movimentacoes.ver')
     def exportar_movimentacoes():
         return _exportar_handler(
             db.get_movimentacoes,
             ["ID", "Ferramenta", "Origem", "Destino", "Responsável", "Data",
              "Retorno Prev.", "Status", "Lote"],
             lambda m: [m["id"], m.get("ferramenta_desc", ""), m.get("origem", ""),
-                       m.get("destino", ""), m.get("responsavel_nome", ""), m.get("data", ""),
-                       m.get("data_retorno", ""), m.get("status", ""), m.get("lote_id", "")],
+                       m.get("destino", ""), m.get("responsavel_nome", ""), _data_br(m.get("data", "")),
+                       _data_br(m.get("data_retorno", "")), m.get("status", ""), m.get("lote_id", "")],
             "movimentacoes.csv",
         )
 
     @app.route("/exportar/pedidos")
     @auth.login_required
-    @auth.perm_required('relatorios')
+    @auth.permission_required('relatorios.ver')
     def exportar_pedidos():
         return _exportar_handler(
             db.get_pedidos,
             ["ID", "Solicitante", "Obra/Destino", "Data", "Conclusão", "Status",
              "Itens", "Criado por"],
             lambda p: [p["id"], p.get("solicitante", ""), p.get("obra", ""),
-                       p.get("data_pedido", ""), p.get("data_conclusao", ""),
+                       _data_br(p.get("data_pedido", "")), _data_br(p.get("data_conclusao", "")),
                        p.get("status", ""), p.get("total_itens", 0), p.get("criado_por", "")],
             "pedidos.csv",
         )

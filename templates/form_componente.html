@@ -10,28 +10,35 @@
 <div class="form-card">
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if not item %}<input type="hidden" name="operacao_token" value="{{ operacao_token }}">{% endif %}
+    {% if item %}
+    <input type="hidden" name="versao" value="{{ request.form.get('versao', item.versao) }}">
+    {% if request.method == 'POST' %}
+    <p><a href="{{ request.path }}">Reabrir os dados atuais</a> · copie suas anotações antes de sair deste formulário.</p>
+    {% endif %}
+    {% endif %}
     <div class="row g-3">
       <div class="col-md-8">
-        <label class="form-label">Nome do Componente *</label>
-        <input type="text" name="nome" class="form-control" placeholder="Ex: Disco de Corte, Polca, Punhal..."
-               value="{{ item.nome if item else '' }}" required>
+        <label for="nome" class="form-label">Nome do Componente *</label>
+        <input type="text" id="nome" name="nome" maxlength="200" class="form-control" placeholder="Ex: Disco de Corte, Porca, Punho..."
+               value="{{ request.form.get("nome", item.nome if item else '') }}" required>
       </div>
       <div class="col-md-4">
-        <label class="form-label">Quantidade</label>
-        <input type="number" name="quantidade" class="form-control" min="1" value="{{ item.quantidade if item else '1' }}">
+        <label for="quantidade" class="form-label">Quantidade</label>
+        <input type="number" id="quantidade" name="quantidade" class="form-control" min="1" max="1000000" step="1" required value="{{ request.form.get("quantidade", item.quantidade if item else '1') }}">
       </div>
       <div class="col-md-6">
-        <label class="form-label">Status</label>
-        <select name="status" class="form-select">
+        <label for="status" class="form-label">Status</label>
+        <select id="status" name="status" class="form-select">
           {% for s in ['OK','Desgastado','Danificado','Substituído'] %}
-          <option {{ 'selected' if item and item.status == s else '' }}>{{ s }}</option>
+          <option {{ 'selected' if request.form.get('status', item.status if item else 'OK') == s else '' }}>{{ s }}</option>
           {% endfor %}
         </select>
       </div>
       <div class="col-md-6">
-        <label class="form-label">Observações</label>
-        <input type="text" name="observacoes" class="form-control" placeholder="Notas, estado, etc."
-               value="{{ item.observacoes if item else '' }}">
+        <label for="observacoes" class="form-label">Observações</label>
+        <input type="text" id="observacoes" name="observacoes" maxlength="1000" class="form-control" placeholder="Notas, estado, etc."
+               value="{{ request.form.get("observacoes", item.observacoes if item else '') }}">
       </div>
     </div>
     {{ ui.form_buttons('ver_componentes', cancel_kwargs={'id_': ferramenta.id}, style='padded') }}

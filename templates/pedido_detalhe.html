@@ -4,13 +4,14 @@
 
 {% block content %}
 {% set st = pedido.status %}
+{% set pode_editar = can('pedidos.atender') %}
 
 <!-- Header -->
 <div class="ph">
   <div class="ph-icon" style="color:var(--amber)"><i class="fa fa-cart-shopping"></i></div>
   <div class="ph-body">
     <h1>Pedido <span style="color:var(--amber)">#{{ pedido.id }}</span></h1>
-    <p>Solicitado por <strong>{{ pedido.solicitante }}</strong> em {{ pedido.data_pedido }}
+    <p>Solicitado por <strong>{{ pedido.solicitante }}</strong> em {{ pedido.data_pedido|data_br }}
       {% if pedido.obra %} · <i class="fa fa-hard-hat"></i> {{ pedido.obra }}{% endif %}
     </p>
   </div>
@@ -29,9 +30,9 @@
     {% elif st == 'Cancelado' %}
       <span class="bs bs-inativo" style="font-size:13px;padding:5px 14px"><i class="fa fa-ban me-1"></i>Cancelado</span>
     {% endif %}
-    <a href="{{ url_for('pedidos') }}" class="btn-ob-outline">
+    {% if can_route('pedidos') %}<a href="{{ url_for('pedidos') }}" class="btn-ob-outline">
       <i class="fa fa-arrow-left"></i> Voltar
-    </a>
+    </a>{% endif %}
   </div>
 </div>
 
@@ -50,15 +51,15 @@
         </div>
         <div>
           <div style="font-size:10.5px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:.8px;margin-bottom:3px">Obra / Destino</div>
-          <div>{{ pedido.obra or '—' }}</div>
+          <div>{{ pedido.obra or 'Não informado' }}</div>
         </div>
         <div>
           <div style="font-size:10.5px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:.8px;margin-bottom:3px">Data do Pedido</div>
-          <div>{{ pedido.data_pedido }}</div>
+          <div>{{ pedido.data_pedido|data_br }}</div>
         </div>
         <div>
           <div style="font-size:10.5px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:.8px;margin-bottom:3px">Data de Conclusão</div>
-          <div>{{ pedido.data_conclusao or '—' }}</div>
+          <div>{{ pedido.data_conclusao|data_br or 'Não informado' }}</div>
         </div>
         {% if pedido.criado_por %}
         <div class="col-12" style="grid-column:1/-1">
@@ -83,7 +84,7 @@
     </div>
     <div class="tcard-body" style="display:flex;flex-direction:column;gap:10px">
 
-      {% if st == 'Pendente' %}
+      {% if st == 'Pendente' and pode_editar %}
       <form method="post" action="{{ url_for('pedido_iniciar', id_=pedido.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit" class="btn-ob w-100" style="justify-content:center">
@@ -95,11 +96,11 @@
       </p>
       {% endif %}
 
-      {% if st == 'Em Separação' %}
-      <a href="{{ url_for('pedido_concluir', id_=pedido.id) }}"
+      {% if st == 'Em Separação' and pode_editar %}
+      {% if can_route('pedido_concluir') %}<a href="{{ url_for('pedido_concluir', id_=pedido.id) }}"
          class="btn-ob w-100" style="justify-content:center;text-align:center">
         <i class="fa fa-circle-check"></i> Confirmar Entrega
-      </a>
+      </a>{% endif %}
       <p style="font-size:12px;color:var(--gray-400);text-align:center">
         Confirme item a item o que foi entregue
       </p>
@@ -117,7 +118,7 @@
       </div>
       {% endif %}
 
-      {% if st not in ('Concluído','Concluído c/ Faltas','Não Atendido','Cancelado') %}
+      {% if pode_editar and st in ('Pendente', 'Em Separação') %}
       <div style="height:1px;background:var(--gray-200)"></div>
       <form method="post" action="{{ url_for('pedido_cancelar', id_=pedido.id) }}"
             onsubmit="return confirm('Cancelar pedido #{{ pedido.id }}?')">
@@ -128,10 +129,10 @@
       </form>
       {% endif %}
 
-      {% if st in ('Concluído','Concluído c/ Faltas','Não Atendido','Cancelado') %}
+      {% if can('pedidos.excluir') and not pedido.movimentos and st in ('Concluído','Concluído c/ Faltas','Não Atendido','Cancelado') %}
       <div style="height:1px;background:var(--gray-200)"></div>
       <form method="post" action="{{ url_for('excluir_pedido', id_=pedido.id) }}"
-            onsubmit="return confirm('Excluir permanentemente o pedido #{{ pedido.id }}? Esta ação não pode ser desfeita.')">
+            onsubmit="return confirm('Enviar o pedido #{{ pedido.id }} para a lixeira?')">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit" class="btn-red w-100" style="justify-content:center">
           <i class="fa fa-trash"></i> Excluir Pedido
@@ -178,12 +179,12 @@
               {{ tipos_map.get(item.tipo, item.tipo) }}
             </span>
           </td>
-          <td><strong>{{ item.quantidade }}</strong> {{ item.unidade }}</td>
+          <td><strong>{{ item.quantidade|numero_br }}</strong> {{ item.unidade }}</td>
           {% if st not in ('Pendente','Em Separação','Cancelado') %}
           <td>
             {% if item.quantidade_atendida is not none %}
-              <strong>{{ item.quantidade_atendida }}</strong> {{ item.unidade }}
-            {% else %}—{% endif %}
+              <strong>{{ item.quantidade_atendida|numero_br }}</strong> {{ item.unidade }}
+            {% else %}Não informado{% endif %}
           </td>
           <td>
             {% if item.status_item == 'Atendido' %}
@@ -197,7 +198,8 @@
             {% endif %}
           </td>
           <td style="font-size:12px;color:var(--gray-500);max-width:200px">
-            {{ item.motivo_falta or '—' }}
+            {{ item.motivo_falta or 'Não informado' }}
+            {% if item.motivo_sem_estoque %}<div>Origem: {{ item.motivo_sem_estoque }}</div>{% endif %}
           </td>
           {% endif %}
         </tr>
@@ -232,4 +234,11 @@
   </div>
   {% endif %}
 </div>
+{% if pedido.movimentos %}
+<div class="tcard mt-3"><div class="tcard-header"><h2 class="tcard-title">Baixas de estoque desta entrega</h2></div>
+<div class="table-responsive"><table class="tbl"><thead><tr><th>Produto</th><th>Quantidade</th><th>Saldo antes → depois</th><th>Registrado por</th><th>Data</th></tr></thead>
+<tbody>{% for m in pedido.movimentos %}<tr><td>{{ m.produto }}</td><td>{{ m.quantidade|numero_br }} {{ m.unidade_snapshot }}</td><td>{{ m.saldo_anterior|numero_br }} → {{ m.saldo_posterior|numero_br }}</td><td>{{ m.usuario }}</td><td>{{ m.timestamp|data_hora_br }}</td></tr>{% endfor %}</tbody></table></div></div>
+{% elif st in ('Concluído', 'Concluído c/ Faltas', 'Não Atendido') %}
+<p class="mt-3">Este pedido não possui baixas vinculadas de estoque.{% if not pedido.baixa_estoque_em %} Registro anterior ao controle automático de entregas; confira o histórico antes de lançar qualquer ajuste.{% endif %}</p>
+{% endif %}
 {% endblock %}

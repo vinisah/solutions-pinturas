@@ -74,3 +74,40 @@ class TestGetAnalise:
         scores = [r["score"] for r in result]
         # Verifica ordem decrescente
         assert scores == sorted(scores, reverse=True)
+
+
+def test_situacoes_desconhecidas_nao_sao_devolucoes(conn_clean):
+    fid = _seed_funcionario(conn_clean)
+    for status in ('Ativa', 'Concluída', 'Corrigida', 'Legado', '', None):
+        _seed_movimentacao(conn_clean, fid, status)
+    resultado = next(r for r in db.get_analise(conn_clean) if r['funcionario']['id'] == fid)
+    assert resultado['total'] == 5
+    assert resultado['ativas'] == 1
+    assert resultado['concluidas'] == 1
+    assert resultado['a_conferir'] == 3
+    assert len(resultado['historico']) == 5
+    assert all(m['status'] != 'Corrigida' for m in resultado['historico'])
+
+
+def test_tela_exibe_contagens_sem_ranking(client):
+    conn = db.get_conn()
+    try:
+        fid = _seed_funcionario(conn, 'AA Pessoa <teste>')
+        _seed_funcionario(conn, 'ZZ Pessoa sem movimentos')
+        _seed_funcionario(conn, '')
+        _seed_movimentacao(conn, fid, 'Ativa')
+        _seed_movimentacao(conn, fid, 'Legado')
+    finally:
+        conn.close()
+    resposta = client.get('/analise-funcionarios')
+    assert resposta.status_code == 200
+    html = resposta.get_data(as_text=True)
+    assert 'Movimentações por pessoa' in html
+    assert 'A conferir' in html
+    assert 'não avaliam o cuidado ou o desempenho' in html
+    assert 'Nenhuma movimentação de ferramenta registrada.' in html
+    assert 'Nome não informado' in html
+    assert 'AA Pessoa &lt;teste&gt;' in html
+    assert html.index('AA Pessoa &lt;teste&gt;') < html.index('ZZ Pessoa sem movimentos')
+    assert 'score-bar' not in html
+    assert 'Análise de Cuidado' not in html

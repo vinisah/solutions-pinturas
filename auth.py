@@ -2,9 +2,11 @@
 auth.py — Sistema de autenticação com segurança máxima
 Solutions Pinturas - Logística v3
 """
+from brasil import agora_br, hoje_br
 import functools, secrets, datetime, hmac, re
-from flask import session, redirect, url_for, flash, request, abort
+from flask import session, redirect, url_for, flash, request, abort, jsonify, current_app, g
 import database as db
+from permissoes import concessoes, TODAS
 
 # ── CSRF ─────────────────────────────────────────────────────────
 def get_csrf_token():
@@ -63,11 +65,16 @@ def _check_session():
     Também valida que session_token ainda existe em user_sessions — se admin
     revogou remotamente (ou cleanup removeu por inatividade), força logout.
     """
+    # Decoradores encadeados compartilham somente a validação desta requisição.
+    # Uma requisição seguinte sempre relê revogação, usuário e permissões.
+    identidade = (request._get_current_object(), session.get('user_id'), session.get('session_token'), session.get('last_activity'))
+    if identidade[1] is not None and identidade[2] and getattr(g, '_sessao_validada', None) == identidade:
+        return True
     if 'user_id' not in session:
         return False
     last = session.get('last_activity')
     if last:
-        elapsed = (datetime.datetime.now() - datetime.datetime.fromisoformat(last)).total_seconds()
+        elapsed = (agora_br() - datetime.datetime.fromisoformat(last)).total_seconds()
         if elapsed > SESSION_TIMEOUT:
             session.clear()
             return False
@@ -81,7 +88,8 @@ def _check_session():
     if token:
         conn = db.get_conn()
         try:
-            if not db.get_session_by_token(conn, token):
+            registro = db.get_session_by_token(conn, token)
+            if not registro or registro['user_id'] != session.get('user_id'):
                 session.clear()
                 return False
             # SEC-06: relê o estado ATUAL do usuário a cada request. Desativar,
@@ -94,13 +102,17 @@ def _check_session():
                 return False
             session['role']        = user.get('role', 'user')
             session['permissions'] = _permissions_from_user(user)
+            session['grants'] = sorted(concessoes(user))
+            session['funcionario_id'] = user.get('funcionario_id')
+            session['nome'] = user.get('nome', '')
             # SEC-18: atualiza last_seen na atividade real de request — assim a
             # limpeza de sessões inativas (8h) não derruba quem está navegando
             # sem o heartbeat JS (/api/ping). Server-side vira a fonte de verdade.
             db.update_session_heartbeat(conn, token)
         finally:
             conn.close()
-    session['last_activity'] = datetime.datetime.now().isoformat()
+    session['last_activity'] = agora_br().isoformat()
+    g._sessao_validada = (request._get_current_object(), session['user_id'], session['session_token'], session['last_activity'])
     return True
 
 def _permissions_from_user(user):
@@ -124,11 +136,72 @@ def _has_perm(perm):
         return True
     return bool(session.get('permissions', {}).get(perm, False))
 
+
+def can(permission):
+    """Usada tanto pelos endpoints quanto pelos controles renderizados."""
+    if permission == 'cadastros.ver':
+        return any(can(p) for p in TODAS if p.endswith('.gerenciar'))
+    if permission not in TODAS or not session.get('user_id'):
+        return False
+    return session.get('role') == 'admin' or permission in session.get('grants', ())
+
+
+def pode_operar(module, responsavel_id):
+    if not can(module + '.operar'):
+        return False
+    if can(module + '.terceiros'):
+        return True
+    proprio = session.get('funcionario_id')
+    return proprio is not None and responsavel_id is not None and str(proprio) == str(responsavel_id)
+
+
+def pode_comprovante(module, responsavel_id):
+    return can('relatorios.ver') or pode_operar(module, responsavel_id)
+
+
+def can_route(endpoint):
+    handler = current_app.view_functions.get(endpoint)
+    if handler is None or not session.get('user_id'):
+        return False
+    if getattr(handler, 'administrator_only', False):
+        return session.get('role') == 'admin'
+    required = getattr(handler, 'required_permissions', ())
+    return any(can(p) for p in required) if required else True
+
+
+def acesso_negado(message='Seu perfil não autoriza esta ação.'):
+    if request.path.startswith('/api/'):
+        return jsonify(error=message), 403
+    flash(message, 'error')
+    return redirect(url_for('dashboard'))
+
+
+def permission_required(*permissions):
+    """OR explícito; escopo por responsável é conferido no fluxo do registro."""
+    if not permissions or any(p not in TODAS and p != 'cadastros.ver' for p in permissions):
+        raise ValueError('Permissão de rota desconhecida: ' + repr(permissions))
+    def decorator(f):
+        @functools.wraps(f)
+        def decorated(*args, **kwargs):
+            if not _check_session():
+                if request.path.startswith('/api/'):
+                    return jsonify(error='Sessão expirada. Entre novamente.'), 401
+                flash('Faça login para continuar.', 'warning')
+                return redirect(url_for('login', next=request.path))
+            if not any(can(p) for p in permissions):
+                return acesso_negado()
+            return f(*args, **kwargs)
+        decorated.required_permissions = permissions
+        return decorated
+    return decorator
+
 # ── DECORADORES ───────────────────────────────────────────────────
 def login_required(f):
     @functools.wraps(f)
     def decorated(*args, **kwargs):
         if not _check_session():
+            if request.path.startswith('/api/'):
+                return jsonify(error='Sessão expirada. Entre novamente.'), 401
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
                 abort(401)
             flash("Sessão expirada. Faça login novamente.", "warning")
@@ -146,6 +219,7 @@ def admin_required(f):
             flash("Acesso exclusivo do administrador.", "error")
             return redirect(url_for('dashboard'))
         return f(*args, **kwargs)
+    decorated.administrator_only = True
     return decorated
 
 def perm_required(perm):
@@ -191,7 +265,7 @@ def do_login(conn, username, password, ip):
         return None, f"Conta bloqueada por {remaining} min após {MAX_FAILURES} tentativas erradas."
     ip_failures = db.count_failures_by_ip(conn, ip, LOCKOUT_MINUTES)
     if ip_failures >= MAX_IP_FAILURES:
-        return None, f"IP bloqueado por {LOCKOUT_MINUTES} min — tentativas excessivas."
+        return None, f"IP bloqueado por {LOCKOUT_MINUTES} min por tentativas excessivas."
 
     user = db.verify_usuario(conn, username, password)
     if not user:
@@ -221,9 +295,10 @@ def do_login(conn, username, password, ip):
     session['role']          = user['role']
     session['session_token'] = session_token
     session['funcionario_id'] = user.get('funcionario_id')
-    session['last_activity'] = datetime.datetime.now().isoformat()
+    session['last_activity'] = agora_br().isoformat()
     session['csrf_token']    = secrets.token_hex(32)
     session['permissions']   = _permissions_from_user(user)
+    session['grants'] = sorted(concessoes(user))
     return user, None
 
 def do_logout(conn):

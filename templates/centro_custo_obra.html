@@ -1,28 +1,31 @@
 {% extends "base.html" %}
-{% block title %}Custo — {{ obra.nome }}{% endblock %}
-{% block topbar_title %}Centro de Custo — {{ obra.nome }}{% endblock %}
+{% block title %}Custo · {{ obra.nome }}{% endblock %}
+{% block topbar_title %}Centro de Custo · {{ obra.nome }}{% endblock %}
 {% block content %}
-<div class="ph">
+<div class="ph"><div class="ph-body">
   <h1><i class="fa fa-coins me-2"></i>{{ obra.nome }}</h1>
-  <p>Material consumido nesta obra — total <strong>{{ total|brl }}</strong></p>
-</div>
+  <p>Saídas registradas nesta obra: {{ 'subtotal conferível' if a_conferir else 'total' }} <strong>{{ total|brl }}</strong>. Devoluções não são descontadas deste total.</p>
+</div></div>
+{% include 'custo_periodo.html' %}
+{% if a_conferir %}<div class="form-card" style="margin-bottom:16px"><strong>{{ a_conferir }} lançamento(s) a conferir.</strong> Valores ausentes, inválidos ou inconsistentes estão fora do subtotal. Confira os registros sinalizados antes de considerar o custo completo.</div>{% endif %}
 
-<div class="d-flex gap-2 mb-3">
-  <a href="{{ url_for('centro_custo_obra_pdf', obra_id=obra.id) }}" class="btn-ob">
-    <i class="fa fa-file-pdf me-1"></i>Baixar PDF (nota de saída)
-  </a>
-  <a href="{{ url_for('centro_custo') }}" class="btn-ob-outline ms-auto">← Voltar</a>
+<div class="d-flex flex-wrap gap-2 mb-3">
+  {% if can_route('centro_custo_obra_pdf') %}<a href="{{ url_for('centro_custo_obra_pdf', obra_id=obra.id, inicio=inicio, fim=fim) }}" class="btn-ob">
+    <i class="fa fa-file-pdf me-1"></i>Baixar PDF do período completo
+  </a>{% endif %}
+  {% if can_route('centro_custo') %}<a href="{{ url_for('centro_custo',inicio=inicio,fim=fim) }}" class="btn-ob-outline ms-auto">← Voltar</a>{% endif %}
 </div>
 
 <div class="tcard">
   <div class="tcard-header">
     <div>
       <div class="tcard-title">Saídas de material</div>
-      <div class="tcard-sub">{{ movimentos|length }} lançamento(s)</div>
+      <div class="tcard-sub">{{ movimentos|length }} lançamento(s) nesta página · {{ n_movimentos }} no período. Totais e pendências consideram o período completo.</div>
     </div>
   </div>
-  <div class="table-responsive">
-    <table class="table mb-0">
+  <p class="ui-hint" style="padding:0 20px">Abra um lançamento para consultar valores, referência e usuário.</p>
+  <div class="table-responsive" tabindex="0" role="region" aria-label="Lançamentos do período, tabela com rolagem horizontal">
+    <table class="table mb-0" style="min-width:900px" data-ui-records data-ui-primary="1" data-ui-meta="4" data-ui-status="-1">
       <thead>
         <tr>
           <th scope="col">Data</th><th scope="col">Produto</th>
@@ -34,19 +37,23 @@
       <tbody>
         {% for m in movimentos %}
         <tr>
-          <td style="font-size:.8rem;color:var(--gray-400)">{{ m.timestamp[:16].replace('T',' ') if m.timestamp else '—' }}</td>
-          <td>{{ m.produto }}</td>
-          <td>{{ m.quantidade|float|round(2) }} {{ m.unidade or '' }}</td>
-          <td class="text-end">{{ m.valor_unit|brl }}</td>
-          <td class="text-end"><strong>{{ m.valor_total|brl }}</strong></td>
-          <td style="font-size:.8rem;color:var(--gray-400)">{{ m.referencia or '—' }}</td>
-          <td style="font-size:.8rem">{{ m.usuario or '—' }}</td>
+          <td style="font-size:.8rem;color:var(--gray-400)">{{ m.timestamp|data_hora_br or 'Não informado' }}</td>
+          <td>{{ m.produto }}{% if m.custo_a_conferir %}<br><strong>A conferir</strong><br><small>{{ m.custo_observacao }}</small>{% endif %}</td>
+          <td>{{ m.quantidade_numero|numero_br if m.quantidade_numero is not none else 'A conferir' }} {{ m.unidade }}</td>
+          <td class="text-end">{{ m.valor_unit_numero|brl if m.valor_unit_numero is not none else 'A conferir' }}</td>
+          <td class="text-end"><strong>{{ m.valor_total_numero|brl if m.valor_total_numero is not none else 'A conferir' }}</strong></td>
+          <td style="font-size:.8rem;color:var(--gray-400)">{{ m.referencia or 'Não informado' }}</td>
+          <td style="font-size:.8rem">{{ m.usuario or 'Não informado' }}</td>
         </tr>
         {% else %}
-        <tr><td colspan="7" class="text-center py-4 text-muted">Nenhum material lançado nesta obra.</td></tr>
+        <tr><td colspan="7" class="text-center py-4 text-muted">Nenhum lançamento nesta página para o período selecionado.</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
 </div>
+<nav aria-label="Páginas dos custos" style="display:flex;flex-wrap:wrap;gap:12px;margin-top:16px">
+  {% if request.args.get('antes') %}{% if can_route('centro_custo_obra') %}<a class="btn-ob-outline" href="{{ url_for('centro_custo_obra',obra_id=obra.id,inicio=inicio,fim=fim) }}">Primeira página</a>{% endif %}{% endif %}
+  {% if tem_mais %}{% if can_route('centro_custo_obra') %}<a class="btn-ob-outline" href="{{ url_for('centro_custo_obra',obra_id=obra.id,inicio=inicio,fim=fim,antes=movimentos[-1].id) }}">Lançamentos anteriores</a>{% endif %}{% endif %}
+</nav>
 {% endblock %}

@@ -1,4 +1,5 @@
 """Cobertura de rotas POST: CRUD, workflows, transições de estado."""
+from tests.forms import post_form, form_data
 import os
 import pytest
 
@@ -189,7 +190,7 @@ class TestFerramentaCRUD:
         conn = db.get_conn()
         cat = conn.execute("SELECT nome FROM categorias_ferramenta LIMIT 1").fetchone()["nome"]
         conn.close()
-        response = client.post("/ferramentas/nova", data={
+        response = post_form(client, "/ferramentas/nova", data={
             "csrf_token": csrf_token, "tipo": cat, "status": "Disponível",
             "local": "Depósito", "marca": "BoschPOST", "observacoes": "",
         })
@@ -204,7 +205,7 @@ class TestFerramentaCRUD:
 
     def test_post_nova_ferramenta_tipo_invalido(self, client, csrf_token):
         # Tipo não cadastrado → flash error mas 200 (re-renderiza)
-        response = client.post("/ferramentas/nova", data={
+        response = post_form(client, "/ferramentas/nova", data={
             "csrf_token": csrf_token, "tipo": "TIPO_INEXISTENTE_XYZ_999",
             "status": "Disponível",
         })
@@ -222,26 +223,34 @@ class TestFerramentaCRUD:
         assert response.status_code == 200
         html = response.get_data(as_text=True)
         assert "Serra O" in html
-        # Atributo onclick DEVE usar aspas simples: tojson do Flask gera string
-        # JSON com aspas duplas (marcada safe) — dentro de onclick="..." a
-        # primeira " fecharia o atributo e quebraria o botão.
-        assert "onclick='verHistorico" in html
-        assert 'onclick="verHistorico' not in html
+        # A lista atual renderiza o nome como texto e usa links por ID.
+        # Aspas permanecem no texto exibido, sem virar código de evento.
+        from html.parser import HTMLParser
+        class Nomes(HTMLParser):
+            def __init__(self):
+                super().__init__(); self.textos = []; self.eventos = []
+            def handle_data(self, data):
+                self.textos.append(data)
+            def handle_starttag(self, tag, attrs):
+                self.eventos.extend(v for k, v in attrs if k.startswith('on'))
+        pagina = Nomes(); pagina.feed(html)
+        assert any('Serra O\'Brien "XSS"' in texto for texto in pagina.textos)
+        assert not any('Serra O' in (evento or '') for evento in pagina.eventos)
 
-    def test_post_editar_ferramenta_muda_status(self, client, csrf_token):
+    def test_post_editar_ferramenta_recusa_estado_sem_retirada(self, client, csrf_token):
         import database as db
         fid, _ = _seed_ferramenta_db()
         funcs = _seed_funcionario_db("Resp Test")
-        response = client.post(f"/ferramentas/editar/{fid}", data={
+        response = post_form(client, f"/ferramentas/editar/{fid}", data={
             "csrf_token": csrf_token, "status": "Em Uso",
             "local": "Obra X", "responsavel_id": str(funcs), "marca": "",
         })
-        assert response.status_code == 302
+        assert response.status_code == 200
         conn = db.get_conn()
         ferr = conn.execute("SELECT status, local FROM ferramentas WHERE id=?", (fid,)).fetchone()
         conn.close()
-        assert ferr["status"] == "Em Uso"
-        assert ferr["local"] == "Obra X"
+        assert ferr["status"] == "Disponível"
+        assert ferr["local"] == "Depósito"
 
     def test_post_editar_ferramenta_inexistente(self, client, csrf_token):
         response = client.get("/ferramentas/editar/9999999")
@@ -265,7 +274,7 @@ class TestFerramentaCRUD:
 class TestComponentes:
     def test_post_novo_componente(self, client, csrf_token):
         fid, _ = _seed_ferramenta_db()
-        response = client.post(f"/ferramentas/{fid}/componentes/novo", data={
+        response = post_form(client, f"/ferramentas/{fid}/componentes/novo", data={
             "csrf_token": csrf_token, "nome": "Polca Lateral",
             "status": "OK", "quantidade": "2", "observacoes": "",
         })
@@ -284,7 +293,7 @@ class TestComponentes:
         conn.close()
         r = client.get(f"/componentes/editar/{cid}")
         assert r.status_code == 200
-        r = client.post(f"/componentes/editar/{cid}", data={
+        r = post_form(client, f"/componentes/editar/{cid}", data={
             "csrf_token": csrf_token, "nome": "Disco Novo",
             "status": "Desgastado", "quantidade": "1", "observacoes": "trocar",
         })
@@ -325,6 +334,8 @@ class TestManutencoes:
         ).fetchone()["id"]
         conn.close()
         response = client.post(f"/manutencoes/{mid}/concluir", data={
+            **form_data(client, f"/manutencoes/{mid}/concluir"),
+            "resultado": "Reparada",
             "csrf_token": csrf_token,
             "descricao": "Revisão e troca de rolamento",
             "responsavel": "Oficina X",
@@ -357,7 +368,7 @@ class TestManutencoes:
         assert response.status_code == 302
         conn = db.get_conn()
         conn.execute(
-            "UPDATE manutencoes SET data_entrada=date('now','-16 days') "
+            "UPDATE manutencoes SET data_entrada=date(hoje_br(),'-16 days') "
             "WHERE ferramenta_id=?", (fid,),
         )
         conn.commit()
@@ -374,7 +385,7 @@ class TestMovimentacoes:
         import database as db
         fid, _ = _seed_ferramenta_db()
         funcs = _seed_funcionario_db("Mov Func")
-        response = client.post("/movimentacoes/nova", data={
+        response = post_form(client, "/movimentacoes/nova", data={
             "csrf_token": csrf_token, "ferramenta_id": str(fid),
             "origem": "Depósito", "destino": "Obra X",
             "responsavel_id": str(funcs), "data": "2026-05-01",
@@ -402,13 +413,15 @@ class TestMovimentacoes:
         import database as db
         fid, _ = _seed_ferramenta_db()
         func_id = _seed_funcionario_db("Mov Parcial")
-        response = client.post("/movimentacoes/nova", data={
+        response = post_form(client, "/movimentacoes/nova", data={
             "csrf_token": csrf_token,
             "ferramenta_ids": [str(fid), "99999999"],
             "destino": "Obra Parcial", "responsavel_id": str(func_id),
             "data": "2026-06-01",
         })
-        assert response.status_code == 302
+        assert response.status_code == 200
+        assert 'Seleção não encontrada' in response.get_data(as_text=True)
+        assert 'value="Obra Parcial" selected' in response.get_data(as_text=True)
         conn = db.get_conn()
         n = conn.execute(
             "SELECT COUNT(*) FROM movimentacoes WHERE destino='Obra Parcial'"
@@ -424,7 +437,7 @@ class TestMovimentacoes:
         fid1, _ = _seed_ferramenta_db()
         fid2, _ = _seed_ferramenta_db()
         func_id = _seed_funcionario_db("Lote Func")
-        response = client.post("/movimentacoes/nova", data={
+        response = post_form(client, "/movimentacoes/nova", data={
             "csrf_token": csrf_token, "form_token": "tok-lote-1",
             "ferramenta_ids": [str(fid1), str(fid2)],
             "destino": "Obra Lote", "responsavel_id": str(func_id),
@@ -449,7 +462,7 @@ class TestMovimentacoes:
         fid1, _ = _seed_ferramenta_db()
         fid2, _ = _seed_ferramenta_db()
         func_id = _seed_funcionario_db("Lote Parcial")
-        client.post("/movimentacoes/nova", data={
+        post_form(client, "/movimentacoes/nova", data={
             "csrf_token": csrf_token, "form_token": "tok-lote-2",
             "ferramenta_ids": [str(fid1), str(fid2)],
             "destino": "Obra Parc", "responsavel_id": str(func_id),
@@ -462,7 +475,7 @@ class TestMovimentacoes:
         lote_id = movs[0]["lote_id"]
         volta = movs[0]["id"]
         conn.close()
-        r = client.post(f"/movimentacoes/devolver/{lote_id}", data={
+        r = post_form(client, f"/movimentacoes/devolver/{lote_id}", data={
             "csrf_token": csrf_token, "voltou": [str(volta)],
         })
         assert r.status_code == 302
@@ -483,7 +496,7 @@ class TestMovimentacoes:
         fid1, _ = _seed_ferramenta_db()
         fid2, _ = _seed_ferramenta_db()
         func_id = _seed_funcionario_db("Lote Total")
-        client.post("/movimentacoes/nova", data={
+        post_form(client, "/movimentacoes/nova", data={
             "csrf_token": csrf_token, "form_token": "tok-lote-tot",
             "ferramenta_ids": [str(fid1), str(fid2)],
             "destino": "Obra Total", "responsavel_id": str(func_id),
@@ -496,7 +509,7 @@ class TestMovimentacoes:
         lote_id = movs[0]["lote_id"]
         ids = [str(m["id"]) for m in movs]
         conn.close()
-        r = client.post(f"/movimentacoes/devolver/{lote_id}", data={
+        r = post_form(client, f"/movimentacoes/devolver/{lote_id}", data={
             "csrf_token": csrf_token, "voltou": ids,
         })
         assert r.status_code == 302
@@ -514,14 +527,14 @@ class TestMovimentacoes:
         import database as db
         fid, _ = _seed_ferramenta_db()
         func_id = _seed_funcionario_db("Pendencia Func")
-        client.post("/movimentacoes/nova", data={
+        post_form(client, "/movimentacoes/nova", data={
             "csrf_token": csrf_token, "form_token": "tok-pend-1",
             "ferramenta_ids": [str(fid)],
             "destino": "Obra Pend", "responsavel_id": str(func_id),
             "data": "2026-06-01",
         })
-        r = client.post(f"/ferramentas/{fid}/nao-devolvida", data={
-            "csrf_token": csrf_token, "valor": "1",
+        r = post_form(client, f"/ferramentas/{fid}/nao-devolvida", data={
+            "csrf_token": csrf_token, "valor": "1", "justificativa": "Não recebida na conferência",
         })
         assert r.status_code == 302
         conn = db.get_conn()
@@ -534,6 +547,7 @@ class TestMovimentacoes:
         outra, _ = _seed_ferramenta_db()
         r2 = client.post(f"/ferramentas/{outra}/nao-devolvida", data={"csrf_token": csrf_token, "valor": "1"})
         assert r2.status_code == 302
+        assert '/ferramentas' in r2.location
         conn = db.get_conn()
         assert outra not in db.get_pendencias_ferramentas(conn)
         conn.close()
@@ -543,7 +557,7 @@ class TestMovimentacoes:
         import database as db
         fid, _ = _seed_ferramenta_db()
         func_id = _seed_funcionario_db("Lote Fechado")
-        client.post("/movimentacoes/nova", data={
+        post_form(client, "/movimentacoes/nova", data={
             "csrf_token": csrf_token, "form_token": "tok-fechado",
             "ferramenta_ids": [str(fid)], "destino": "Obra Fechada",
             "responsavel_id": str(func_id), "data": "2026-06-01",
@@ -551,7 +565,7 @@ class TestMovimentacoes:
         conn = db.get_conn()
         mov = conn.execute("SELECT id, lote_id FROM movimentacoes WHERE destino='Obra Fechada'").fetchone()
         conn.close()
-        client.post(f"/movimentacoes/devolver/{mov['lote_id']}", data={
+        post_form(client, f"/movimentacoes/devolver/{mov['lote_id']}", data={
             "csrf_token": csrf_token, "voltou": [str(mov["id"])],
         })
         # Lote agora concluído: GET deve redirecionar
@@ -562,7 +576,7 @@ class TestMovimentacoes:
         import database as db
         fid, _ = _seed_ferramenta_db()
         func_id = _seed_funcionario_db("Lote Nada")
-        client.post("/movimentacoes/nova", data={
+        post_form(client, "/movimentacoes/nova", data={
             "csrf_token": csrf_token, "form_token": "tok-nada",
             "ferramenta_ids": [str(fid)], "destino": "Obra Nada",
             "responsavel_id": str(func_id), "data": "2026-06-01",
@@ -570,7 +584,7 @@ class TestMovimentacoes:
         conn = db.get_conn()
         mov = conn.execute("SELECT id, ferramenta_id, lote_id FROM movimentacoes WHERE destino='Obra Nada'").fetchone()
         conn.close()
-        r = client.post(f"/movimentacoes/devolver/{mov['lote_id']}", data={
+        r = post_form(client, f"/movimentacoes/devolver/{mov['lote_id']}", data={
             "csrf_token": csrf_token,  # voltou ausente
         })
         assert r.status_code == 302
@@ -585,7 +599,7 @@ class TestMovimentacoes:
         import database as db
         tc, csrf = client_viewer
         assert tc.get("/ferramentas?status=Em+Uso").status_code == 200
-        r = tc.post("/movimentacoes/nova", data={
+        r = post_form(tc, "/movimentacoes/nova", data={
             "csrf_token": csrf, "ferramenta_ids": ["1"],
             "destino": "X", "responsavel_id": "1", "data": "2026-06-01",
         })
@@ -596,7 +610,7 @@ class TestMovimentacoes:
         assert n == 0  # nada criado
 
     def test_post_movimentacao_idempotente_mesmo_token(self, client, csrf_token):
-        # Re-POST com o mesmo form_token (refresh/retry) não pode duplicar.
+        # Reenvio com a mesma identificação assinada não pode duplicar.
         import database as db
         fid, _ = _seed_ferramenta_db()
         func_id = _seed_funcionario_db("Mov Idem")
@@ -606,6 +620,7 @@ class TestMovimentacoes:
             "destino": "Obra Idem", "responsavel_id": str(func_id),
             "data": "2026-06-01",
         }
+        payload = form_data(client, "/movimentacoes/nova", payload)
         r1 = client.post("/movimentacoes/nova", data=dict(payload))
         r2 = client.post("/movimentacoes/nova", data=dict(payload))
         assert r1.status_code == 302
@@ -629,6 +644,9 @@ class TestMovimentacoes:
         response = client.post(f"/movimentacoes/concluir/{mov_id}", data={
             "csrf_token": csrf_token
         })
+        assert response.status_code == 302
+        assert '/movimentacoes/devolver/' in response.location
+        response = post_form(client, response.location, data={'voltou':[str(mov_id)]})
         assert response.status_code == 302
         conn = db.get_conn()
         mov = conn.execute("SELECT status FROM movimentacoes WHERE id=?", (mov_id,)).fetchone()
@@ -660,7 +678,7 @@ class TestMovimentacoes:
         fid1, _ = _seed_ferramenta_db()
         fid2, _ = _seed_ferramenta_db()
         func_id = _seed_funcionario_db("Mov Multi Func")
-        response = client.post("/movimentacoes/nova", data={
+        response = post_form(client, "/movimentacoes/nova", data={
             "csrf_token": csrf_token,
             "ferramenta_ids": [str(fid1), str(fid2)],
             "destino": "Obra Multi", "responsavel_id": str(func_id),
@@ -712,6 +730,9 @@ class TestMovimentacoes:
         conn.close()
         response = client.post(f"/movimentacoes/concluir/{m2}", data={"csrf_token": csrf_token})
         assert response.status_code == 302
+        assert '/movimentacoes/devolver/' in response.location
+        response = post_form(client, response.location, data={'voltou':[str(m2)]})
+        assert response.status_code == 302
         conn = db.get_conn()
         f2 = conn.execute("SELECT status, local FROM ferramentas WHERE id=?", (fid2,)).fetchone()
         assert f2["status"] == "Disponível"
@@ -750,7 +771,7 @@ class TestMovimentacoes:
         tc, csrf, proprio_fid = client_user
         fid1, _ = _seed_ferramenta_db()
         outro_func = _seed_funcionario_db("Outro Func Multi")
-        response = tc.post("/movimentacoes/nova", data={
+        response = post_form(tc, "/movimentacoes/nova", data={
             "csrf_token": csrf,
             "ferramenta_ids": [str(fid1)],
             "destino": "Obra Propria", "responsavel_id": str(outro_func),
@@ -769,11 +790,11 @@ class TestMovimentacoes:
         conn = db.get_conn()
         antes = conn.execute("SELECT COUNT(*) FROM movimentacoes").fetchone()[0]
         conn.close()
-        response = client.post("/movimentacoes/nova", data={
+        response = post_form(client, "/movimentacoes/nova", data={
             "csrf_token": csrf_token, "destino": "Obra Vazia",
             "responsavel_id": "", "data": "2026-06-01",
         })
-        assert response.status_code == 302
+        assert response.status_code == 200
         conn = db.get_conn()
         depois = conn.execute("SELECT COUNT(*) FROM movimentacoes").fetchone()[0]
         conn.close()
@@ -783,7 +804,7 @@ class TestMovimentacoes:
         import database as db
         fid1, _ = _seed_ferramenta_db()
         func_id = _seed_funcionario_db("Func Dedupe")
-        response = client.post("/movimentacoes/nova", data={
+        response = post_form(client, "/movimentacoes/nova", data={
             "csrf_token": csrf_token,
             "ferramenta_ids": ["", str(fid1), str(fid1)],
             "destino": "Obra Dedupe", "responsavel_id": str(func_id),
@@ -814,7 +835,7 @@ class TestMovimentacoes:
 # ── Kits (locação) ─────────────────────────────────────────────────
 class TestKits:
     def _seed_estoque_kit(self, client, csrf_token, qtd="10", nome="EstoqueParaKit"):
-        client.post("/estoque/novo", data={
+        post_form(client, "/estoque/novo", data={
             "csrf_token": csrf_token, "produto": nome, "categoria": "Tinta",
             "unidade": "UN", "quantidade": qtd, "estoque_min": "2",
             "preco_unit": "5", "fornecedor": "X", "observacoes": "",
@@ -843,7 +864,7 @@ class TestKits:
         return oid
 
     def _criar_kit(self, client, csrf_token, nome, eid, qtd="2"):
-        client.post("/cadastros/kits/novo", data={
+        post_form(client, "/cadastros/kits/novo", data={
             "csrf_token": csrf_token, "codigo": "K", "nome": nome,
             "descricao": "", f"estoque_{eid}": qtd,
         })
@@ -855,7 +876,7 @@ class TestKits:
 
     def test_criar_kit_em_cadastros(self, client, csrf_token):
         eid = self._seed_estoque_kit(client, csrf_token, nome="EstCriarKit")
-        r = client.post("/cadastros/kits/novo", data={
+        r = post_form(client, "/cadastros/kits/novo", data={
             "csrf_token": csrf_token, "codigo": "KC", "nome": "Kit Cadastro",
             "descricao": "", f"estoque_{eid}": "2",
         })
@@ -876,7 +897,7 @@ class TestKits:
         kid = self._criar_kit(client, csrf_token, "Kit Retira", eid, qtd="3")
         fid = self._seed_func_kit("Retira Resp")
         oid = self._seed_obra_kit("Obra Retira")
-        r = client.post("/kits/retirar", data={
+        r = post_form(client, "/kits/retirar", data={
             "csrf_token": csrf_token, "responsavel_id": str(fid), "kit_ids": str(kid),
             "obra_id": str(oid),
         })
@@ -893,7 +914,7 @@ class TestKits:
         kid = self._criar_kit(client, csrf_token, "Kit QtdMult", eid, qtd="1")
         fid = self._seed_func_kit("Qtd Resp")
         oid = self._seed_obra_kit("Obra QtdMult")
-        r = client.post("/kits/retirar", data={
+        r = post_form(client, "/kits/retirar", data={
             "csrf_token": csrf_token, "responsavel_id": str(fid),
             "kit_ids": str(kid), f"qtd_{kid}": "3", "obra_id": str(oid),
         })
@@ -913,7 +934,7 @@ class TestKits:
         kid = self._criar_kit(client, csrf_token, "Kit Devol", eid, qtd="4")
         fid = self._seed_func_kit("Devol Resp")
         oid = self._seed_obra_kit("Obra Devol")
-        client.post("/kits/retirar", data={
+        post_form(client, "/kits/retirar", data={
             "csrf_token": csrf_token, "responsavel_id": str(fid), "kit_ids": str(kid),
             "obra_id": str(oid),
         })
@@ -964,7 +985,7 @@ class TestPedidos:
                            ("Obra A", "Em Andamento")).lastrowid
         conn.commit()
         conn.close()
-        response = client.post("/pedidos/novo", data={
+        response = post_form(client, "/pedidos/novo", data={
             "csrf_token": csrf_token, "solicitante": "Pedro Novo",
             "obra_id": str(oid), "observacoes": "obs",
             "item_nome[]": ["Item 1"], "item_qtd[]": ["2"],
@@ -974,7 +995,7 @@ class TestPedidos:
         assert response.status_code == 302
 
     def test_post_novo_pedido_solicitante_vazio(self, client, csrf_token):
-        response = client.post("/pedidos/novo", data={
+        response = post_form(client, "/pedidos/novo", data={
             "csrf_token": csrf_token, "solicitante": "",
             "item_nome[]": ["X"], "item_qtd[]": ["1"],
             "item_unidade[]": ["UN"], "item_tipo[]": ["outro"],
@@ -984,7 +1005,7 @@ class TestPedidos:
         assert response.status_code == 200
 
     def test_post_novo_pedido_sem_itens(self, client, csrf_token):
-        response = client.post("/pedidos/novo", data={
+        response = post_form(client, "/pedidos/novo", data={
             "csrf_token": csrf_token, "solicitante": "X",
         })
         assert response.status_code == 200
@@ -1007,11 +1028,12 @@ class TestPedidos:
 
     def test_post_pedido_concluir(self, client, csrf_token):
         pid, item_id = _seed_pedido_db()
-        response = client.post(f"/pedidos/{pid}/concluir", data={
+        response = post_form(client, f"/pedidos/{pid}/concluir", data={
             "csrf_token": csrf_token,
             f"status_{item_id}": "Atendido",
             f"qtd_atendida_{item_id}": "2",
             f"motivo_{item_id}": "",
+            f"origem_{item_id}": "Compra direta NF teste",
         })
         assert response.status_code == 302
 
@@ -1101,7 +1123,7 @@ class TestListasSimples:
 # ── Usuários ───────────────────────────────────────────────────────
 class TestUsuarios:
     def test_post_novo_usuario_sucesso(self, client, csrf_token):
-        response = client.post("/setup/usuarios/novo", data={
+        response = post_form(client, "/setup/usuarios/novo", data={
             "csrf_token": csrf_token, "username": "newuser1",
             "nome": "New User", "senha": "Senha@Forte2026",
             "role": "user", "ativo": "1",
@@ -1110,7 +1132,7 @@ class TestUsuarios:
         assert response.status_code == 302
 
     def test_post_novo_usuario_senha_fraca(self, client, csrf_token):
-        response = client.post("/setup/usuarios/novo", data={
+        response = post_form(client, "/setup/usuarios/novo", data={
             "csrf_token": csrf_token, "username": "weakuser",
             "nome": "Weak", "senha": "123",
         })
@@ -1119,7 +1141,7 @@ class TestUsuarios:
 
     def test_post_editar_usuario(self, client, csrf_token):
         # admin sempre id=1
-        response = client.post("/setup/usuarios/editar/1", data={
+        response = post_form(client, "/setup/usuarios/editar/1", data={
             "csrf_token": csrf_token, "nome": "Administrador Editado",
             "role": "admin", "ativo": "1",
             "perm_ferramentas": "1", "perm_estoque": "1",
@@ -1128,7 +1150,7 @@ class TestUsuarios:
 
     def test_post_editar_usuario_nova_senha(self, client, csrf_token):
         # Cria user
-        client.post("/setup/usuarios/novo", data={
+        post_form(client, "/setup/usuarios/novo", data={
             "csrf_token": csrf_token, "username": "tochange",
             "nome": "To Change", "senha": "OldPass@2026",
             "role": "user", "ativo": "1",
@@ -1137,7 +1159,7 @@ class TestUsuarios:
         conn = db.get_conn()
         uid = conn.execute("SELECT id FROM usuarios WHERE username='tochange'").fetchone()["id"]
         conn.close()
-        response = client.post(f"/setup/usuarios/editar/{uid}", data={
+        response = post_form(client, f"/setup/usuarios/editar/{uid}", data={
             "csrf_token": csrf_token, "nome": "Changed",
             "role": "user", "ativo": "1",
             "senha": "NewPass@2026Forte",
@@ -1145,7 +1167,7 @@ class TestUsuarios:
         assert response.status_code == 302
 
     def test_post_editar_usuario_senha_fraca(self, client, csrf_token):
-        response = client.post("/setup/usuarios/editar/1", data={
+        response = post_form(client, "/setup/usuarios/editar/1", data={
             "csrf_token": csrf_token, "nome": "Admin",
             "role": "admin", "ativo": "1",
             "senha": "abc",  # fraca
@@ -1154,13 +1176,13 @@ class TestUsuarios:
 
     def test_post_excluir_usuario_admin_bloqueado(self, client, csrf_token):
         # admin id=1 não pode ser excluído
-        response = client.post("/setup/usuarios/excluir/1", data={
+        response = post_form(client, "/setup/usuarios/excluir/1", data={
             "csrf_token": csrf_token
         })
         assert response.status_code == 302
 
     def test_post_excluir_usuario_normal(self, client, csrf_token):
-        client.post("/setup/usuarios/novo", data={
+        post_form(client, "/setup/usuarios/novo", data={
             "csrf_token": csrf_token, "username": "todelete",
             "nome": "ToDel", "senha": "DelPass@2026Forte",
             "role": "user", "ativo": "1",
@@ -1169,7 +1191,7 @@ class TestUsuarios:
         conn = db.get_conn()
         uid = conn.execute("SELECT id FROM usuarios WHERE username='todelete'").fetchone()["id"]
         conn.close()
-        response = client.post(f"/setup/usuarios/excluir/{uid}", data={
+        response = post_form(client, f"/setup/usuarios/excluir/{uid}", data={
             "csrf_token": csrf_token
         })
         assert response.status_code == 302
@@ -1284,7 +1306,7 @@ class TestLoginPost:
             csrf = sess.get('csrf_token', '')
         response = client_anon.post("/login", data={
             "csrf_token": csrf, "username": "admin",
-            "password": "TestAdmin@2026!",
+            "password": os.environ["ADMIN_PASSWORD"],
             "next": "/ferramentas",
         })
         assert response.status_code == 302
@@ -1295,7 +1317,7 @@ class TestLoginPost:
             csrf = sess.get('csrf_token', '')
         response = client_anon.post("/login", data={
             "csrf_token": csrf, "username": "admin",
-            "password": "TestAdmin@2026!",
+            "password": os.environ["ADMIN_PASSWORD"],
             "next": "http://evil.com/phish",
         })
         # Não segue redirect malicioso, manda pro dashboard
@@ -1306,7 +1328,7 @@ class TestLoginPost:
 # ── Estoque CRUD POST ──────────────────────────────────────────────
 class TestEstoqueCRUD:
     def test_post_novo_estoque(self, client, csrf_token):
-        response = client.post("/estoque/novo", data={
+        response = post_form(client, "/estoque/novo", data={
             "csrf_token": csrf_token, "produto": "NovoEstoque",
             "categoria": "Tinta", "unidade": "L", "quantidade": "20",
             "estoque_min": "5", "preco_unit": "50", "fornecedor": "X",
@@ -1317,9 +1339,9 @@ class TestEstoqueCRUD:
     def test_post_editar_estoque(self, client, csrf_token):
         import database as db
         eid = _seed_estoque_db("EditarEst")
-        response = client.post(f"/estoque/editar/{eid}", data={
+        response = post_form(client, f"/estoque/editar/{eid}", data={
             "csrf_token": csrf_token, "produto": "EditarEst Atualizado",
-            "categoria": "Tinta", "unidade": "L", "quantidade": "15",
+            "categoria": "Tinta", "unidade": "L",
             "estoque_min": "3", "preco_unit": "40", "fornecedor": "Y",
             "observacoes": "",
         })
@@ -1328,7 +1350,7 @@ class TestEstoqueCRUD:
         item = conn.execute("SELECT produto, quantidade, fornecedor FROM estoque WHERE id=?", (eid,)).fetchone()
         conn.close()
         assert item["produto"] == "EditarEst Atualizado"
-        assert float(item["quantidade"]) == 15.0
+        assert float(item["quantidade"]) == 10.0  # cadastro não movimenta saldo
         assert item["fornecedor"] == "Y"
 
     def test_get_editar_estoque_inexistente(self, client):
@@ -1345,7 +1367,7 @@ class TestObrasCRUD:
     def test_post_editar_obra(self, client, csrf_token):
         import database as db
         oid = _seed_obra_db("ObraEditarPOST")
-        response = client.post(f"/obras/editar/{oid}", data={
+        response = post_form(client, f"/obras/editar/{oid}", data={
             "csrf_token": csrf_token, "nome": "Obra Atualizada",
             "cliente": "C2", "endereco": "E2", "status": "Concluída",
             "data_inicio": "2026-01-01", "data_fim": "2026-05-01",
@@ -1369,7 +1391,7 @@ class TestFuncionariosCRUD:
     def test_post_editar_funcionario(self, client, csrf_token):
         import database as db
         fid = _seed_funcionario_db("FuncEditar")
-        response = client.post(f"/funcionarios/editar/{fid}", data={
+        response = post_form(client, f"/funcionarios/editar/{fid}", data={
             "csrf_token": csrf_token, "nome": "Func Atualizado",
             "funcao": "Encarregado", "telefone": "5555", "email": "",
             "status": "Ativo", "data_admissao": "2024-01-01",

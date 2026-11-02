@@ -34,7 +34,11 @@ def _seed_categoria(conn, nome="CatBranch"):
 def _seed_ferramenta(conn, status="Disponível", tipo=None):
     if tipo is None:
         tipo = _seed_categoria(conn, "TipoBranch")
-    db.insert_ferramenta(conn, {"tipo": tipo, "status": status})
+    novo_id = db.insert_ferramenta(conn, {"tipo": tipo})
+    if status != "Disponível":
+        # Estado legado para testes de consulta/recuperação, sem simular cadastro válido.
+        conn.execute("UPDATE ferramentas SET status=? WHERE id=?", (status, novo_id))
+        conn.commit()
     return conn.execute(
         "SELECT id FROM ferramentas WHERE tipo=? ORDER BY id DESC LIMIT 1",
         (tipo,)
@@ -227,7 +231,7 @@ class TestManutencoes:
         man = conn.execute(
             "SELECT * FROM manutencoes WHERE ferramenta_id=?", (fid,)
         ).fetchone()
-        assert man["data_entrada"] == datetime.date.today().isoformat()
+        assert man["data_entrada"] == db.hoje_br().isoformat()
         assert man["custo"] == 0
         assert man["descricao"] == ""
         assert man["responsavel"] == ""
@@ -239,7 +243,7 @@ class TestManutencoes:
         mid = conn.execute(
             "SELECT id FROM manutencoes WHERE ferramenta_id=?", (fid,)
         ).fetchone()["id"]
-        conn.execute("UPDATE manutencoes SET data_entrada=date('now','-3 days') WHERE id=?", (mid,))
+        conn.execute("UPDATE manutencoes SET data_entrada=date(hoje_br(),'-3 days') WHERE id=?", (mid,))
         conn.commit()
         assert db.concluir_manutencao(conn, mid, {
             "descricao": "Troca de escovas",
@@ -259,7 +263,7 @@ class TestManutencoes:
         fid = _seed_ferramenta(conn, "Disponível")
         db.insert_manutencao(conn, {"ferramenta_id": fid})
         conn.execute(
-            "UPDATE manutencoes SET data_entrada=date('now','-16 days') WHERE ferramenta_id=?",
+            "UPDATE manutencoes SET data_entrada=date(hoje_br(),'-16 days') WHERE ferramenta_id=?",
             (fid,),
         )
         conn.commit()
@@ -443,25 +447,27 @@ class TestKits:
         assert result == {}
 
     def test_insert_kit_e_itens(self, conn):
+        materiais = [db.insert_estoque(conn, {'produto': nome, 'quantidade': 10}) for nome in ('X','Y','Z')]
         db.insert_kit(conn, {"codigo": "K1", "nome": "Kit Test", "descricao": "d"},
-                     [{"tipo": "Estoque", "item_id": 1, "item_nome": "X", "quantidade": 2}])
+                     [{"tipo": "Estoque", "item_id": materiais[0], "item_nome": "X", "quantidade": 2}])
         row = conn.execute("SELECT * FROM kits WHERE nome='Kit Test'").fetchone()
         assert row is not None
         itens = conn.execute("SELECT * FROM kit_itens WHERE kit_id=?", (row["id"],)).fetchall()
         assert len(itens) == 1
 
     def test_get_kits_traz_itens_sem_n1(self, conn):
+        materiais = [db.insert_estoque(conn, {'produto': nome, 'quantidade': 10}) for nome in ('X','Y','Z')]
         # Após refatorar p/ 1 query, cada kit ainda traz seus próprios itens
-        db.insert_kit(conn, {"nome": "Kit A"}, [{"tipo": "Estoque", "item_id": 1, "item_nome": "X", "quantidade": 1}])
-        db.insert_kit(conn, {"nome": "Kit B"}, [{"tipo": "Estoque", "item_id": 2, "item_nome": "Y", "quantidade": 2},
-                                                {"tipo": "Estoque", "item_id": 3, "item_nome": "Z", "quantidade": 3}])
+        db.insert_kit(conn, {"nome": "Kit A"}, [{"tipo": "Estoque", "item_id": materiais[0], "item_nome": "X", "quantidade": 1}])
+        db.insert_kit(conn, {"nome": "Kit B"}, [{"tipo": "Estoque", "item_id": materiais[1], "item_nome": "Y", "quantidade": 2},
+                                                {"tipo": "Estoque", "item_id": materiais[2], "item_nome": "Z", "quantidade": 3}])
         kits = {k["nome"]: k for k in db.get_kits(conn)}
         assert len(kits["Kit A"]["itens"]) == 1
         assert len(kits["Kit B"]["itens"]) == 2
 
     def test_json_corrompido_nao_derruba_kit(self, conn):
         # itens_json corrompido no banco → parse defensivo devolve lista vazia
-        db.insert_kit(conn, {"nome": "Kit JSON Ruim"}, [])
+        conn.execute("INSERT INTO kits(nome,status) VALUES ('Kit JSON Ruim','Disponível')")
         kid = conn.execute("SELECT id FROM kits WHERE nome='Kit JSON Ruim'").fetchone()["id"]
         conn.execute(
             "INSERT INTO kit_retiradas (kit_id, kit_nome, responsavel_nome, data_saida,"
@@ -584,10 +590,11 @@ class TestFerramentaCascade:
         fid = _seed_ferramenta(conn)
         funcs = _seed_funcionario(conn)
         db.insert_componente(conn, fid, {"nome": "C1"})
-        db.insert_movimentacao(conn, {
+        mov_id = db.insert_movimentacao(conn, {
             "ferramenta_id": str(fid), "origem": "D", "destino": "O",
             "responsavel_id": str(funcs), "data": "2026-01-01"
         })
+        db.concluir_movimentacao(conn, mov_id)
         summary = db.delete_ferramenta(conn, fid)
         assert "label" in summary
         # Ferramenta sumiu
@@ -689,8 +696,9 @@ class TestDeleteSimples:
         assert cnt == 1
 
     def test_delete_kit_com_itens(self, conn):
+        materiais = [db.insert_estoque(conn, {'produto': nome, 'quantidade': 10}) for nome in ('X','Y','Z')]
         db.insert_kit(conn, {"nome": "DelKit"},
-                     [{"tipo": "Estoque", "item_id": 1, "item_nome": "X", "quantidade": 1}])
+                     [{"tipo": "Estoque", "item_id": materiais[0], "item_nome": "X", "quantidade": 1}])
         kid = conn.execute("SELECT id FROM kits WHERE nome='DelKit'").fetchone()["id"]
         db.delete_kit(conn, kid)
         cnt = conn.execute("SELECT COUNT(*) FROM kit_itens WHERE kit_id=?", (kid,)).fetchone()[0]
@@ -722,17 +730,18 @@ class TestLixeira:
         lix = db.get_lixeira(conn, tipo="obra")
         assert any(l["rotulo"] == "Obra Lixo" for l in lix)
         assert conn.execute("SELECT COUNT(*) FROM obras WHERE id=?", (oid,)).fetchone()[0] == 0
-        # restaura → volta com novo id, lixeira esvazia
+        # restaura → preserva id original, lixeira esvazia
         lid = lix[0]["id"]
         tipo, novo_id = db.restaurar_lixeira(conn, lid)
-        assert tipo == "obra" and novo_id
+        assert tipo == "obra" and novo_id == oid
         row = conn.execute("SELECT nome FROM obras WHERE id=?", (novo_id,)).fetchone()
         assert row["nome"] == "Obra Lixo"
         assert conn.execute("SELECT COUNT(*) FROM lixeira WHERE id=?", (lid,)).fetchone()[0] == 0
 
     def test_delete_kit_arquiva_com_itens_e_restaura(self, conn):
+        materiais = [db.insert_estoque(conn, {'produto': nome, 'quantidade': 10}) for nome in ('Tinta','Y','Z')]
         db.insert_kit(conn, {"nome": "Kit Lixo"},
-                     [{"tipo": "Estoque", "item_id": 1, "item_nome": "Tinta", "quantidade": 2}])
+                     [{"tipo": "Estoque", "item_id": materiais[0], "item_nome": "Tinta", "quantidade": 2}])
         kid = conn.execute("SELECT id FROM kits WHERE nome='Kit Lixo'").fetchone()["id"]
         db.delete_kit(conn, kid, quem="admin")
         lix = db.get_lixeira(conn, tipo="kit")
@@ -757,9 +766,10 @@ class TestSegFixes2026:
     def _ferr_com_mov(self, conn):
         fid = _seed_ferramenta(conn)
         func = _seed_funcionario(conn)
-        db.insert_movimentacao(conn, {
+        mov_id = db.insert_movimentacao(conn, {
             "ferramenta_id": str(fid), "origem": "D", "destino": "O",
             "responsavel_id": str(func), "data": "2026-01-01"})
+        db.concluir_movimentacao(conn, mov_id)
         return fid
 
     def test_delete_ferramenta_arquiva_historico(self, conn):

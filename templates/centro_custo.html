@@ -2,20 +2,23 @@
 {% block title %}Centro de Custo{% endblock %}
 {% block topbar_title %}Centro de Custo de Obras{% endblock %}
 {% block content %}
-<div class="ph">
+<div class="ph"><div class="ph-body">
   <h1><i class="fa fa-coins me-2"></i>Centro de Custo de Obras</h1>
-  <p>Material de estoque consumido por obra (custo = quantidade × preço no momento da saída).</p>
-</div>
+  <p>Saídas de estoque vinculadas a obras, pelos valores registrados no momento da saída. O total não desconta devoluções nem representa todos os custos da obra.</p>
+</div></div>
 
+{% include 'custo_periodo.html' %}
+{% if a_conferir %}<div class="form-card" style="margin-bottom:16px"><strong>{{ a_conferir }} lançamento(s) a conferir.</strong> Valores ausentes, inválidos ou inconsistentes estão fora dos subtotais. O valor exibido não representa o total completo.</div>{% endif %}
+<section class="ui-cost-hero" aria-label="Resumo do período"><div><span class="ui-eyebrow">Saídas registradas</span><h2>{{ 'Subtotal conferível' if a_conferir else 'Total das saídas' }}</h2><strong>{{ total_geral|brl }}</strong><p>Materiais lançados no período selecionado</p></div><div class="ui-cost-meta"><span><b>{{ obras|length }}</b> obras com saídas</span><span><b>{{ a_conferir or 0 }}</b> lançamentos a conferir</span></div></section>
 <div class="tcard">
   <div class="tcard-header">
     <div>
       <div class="tcard-title">Custo por obra</div>
-      <div class="tcard-sub">{{ obras|length }} obra(s) com consumo — total geral {{ total_geral|brl }}</div>
+      <div class="tcard-sub">{{ obras|length }} obra(s) com saídas · {{ 'subtotal conferível' if a_conferir else 'total das saídas' }} {{ total_geral|brl }}</div>
     </div>
   </div>
   <div class="table-responsive">
-    <table class="table mb-0">
+    <table class="table mb-0" data-ui-records data-ui-primary="0" data-ui-meta="3" data-ui-status="1">
       <thead>
         <tr>
           <th scope="col">Obra</th><th scope="col">Status</th>
@@ -26,11 +29,11 @@
         {% for o in obras %}
         <tr>
           <td><strong>{{ o.obra_nome }}</strong></td>
-          <td><span class="bs">{{ o.obra_status or '—' }}</span></td>
+          <td><span class="bs">{{ o.obra_status or 'Não informado' }}</span></td>
           <td>{{ o.n_movimentos }}</td>
-          <td class="text-end"><strong>{{ o.total|brl }}</strong></td>
+          <td class="text-end"><strong>{{ o.total|brl }}</strong>{% if o.a_conferir %}<br><small>Subtotal · {{ o.a_conferir }} a conferir</small>{% endif %}</td>
           <td class="text-end">
-            <a href="{{ url_for('centro_custo_obra', obra_id=o.obra_id) }}" class="btn-ob-outline">Detalhe</a>
+            {% if can_route('centro_custo_obra') %}<a href="{{ url_for('centro_custo_obra', obra_id=o.obra_id, inicio=inicio, fim=fim) }}" class="btn-ob-outline">Detalhe</a>{% endif %}
           </td>
         </tr>
         {% else %}

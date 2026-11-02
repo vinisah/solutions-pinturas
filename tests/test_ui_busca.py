@@ -41,11 +41,20 @@ class TestFiltroAoVivo:
         assert "live=None" in ui
         assert 'data-live-filter="{{ live }}"' in ui
 
-    def test_ferramentas_liga_filtro_ao_vivo(self):
-        html = _ler("templates", "ferramentas.html")
-        assert "live='#tbl-ferramentas tbody'" in html
-        assert 'id="tbl-ferramentas"' in html
-        assert "data-group-header" in html   # cabeçalho de grupo marcado
+    def test_ferramentas_liga_filtro_ao_vivo(self, client):
+        # A lista atual busca no servidor e devolve o trecho filtrado.
+        from contextlib import closing
+        import database as db
+        with closing(db.get_conn()) as conn:
+            db.insert_categoria_ferramenta(conn, 'FerramentaBuscaDinamica')
+            primeiro = db.insert_ferramenta(conn, {'tipo':'FerramentaBuscaDinamica','local':'LocalBuscaUm'})
+            segundo = db.insert_ferramenta(conn, {'tipo':'FerramentaBuscaDinamica','local':'LocalBuscaDois'})
+        response = client.get('/ferramentas?filtro=LocalBuscaUm', headers={'X-Tools-Fragment':'1'})
+        assert response.status_code == 200
+        html = response.get_data(as_text=True)
+        assert f'data-tool-id="{primeiro}"' in html
+        assert f'data-tool-id="{segundo}"' not in html
+        assert '<!DOCTYPE' not in html
 
     def test_base_js_tem_o_filtro_ao_vivo(self):
         js = _ler("static", "js", "base.js")

@@ -1,3 +1,4 @@
+from tests.forms import post_form
 """Regressão dos achados da revisão xhigh (2026-06-17) — A1..A6, B1..B3.
 
 Cada classe cobre um achado do plano de correção:
@@ -43,25 +44,26 @@ def _kit_simples(conn, eid, no_kit=4, codigo="K1"):
 class TestA1_QuantidadeFinita:
     def test_update_estoque_rejeita_inf_nan(self, conn):
         eid = _ins_estoque(conn, "EstInf")
-        db.update_estoque(conn, eid, {
-            "produto": "EstInf", "categoria": "C", "unidade": "UN",
-            "quantidade": "1e999", "estoque_min": "nan", "preco_unit": "-5",
-            "fornecedor": "F", "observacoes": "",
-        })
+        with pytest.raises(ValidationError):
+            db.update_estoque(conn, eid, {
+                "produto": "EstInf", "categoria": "C", "unidade": "UN",
+                "quantidade": "1e999", "estoque_min": "nan", "preco_unit": "-5",
+                "fornecedor": "F", "observacoes": "",
+            })
         row = conn.execute("SELECT quantidade, estoque_min, preco_unit FROM estoque WHERE id=?",
                            (eid,)).fetchone()
         assert math.isfinite(float(row[0])) and 0 <= float(row[0]) <= 1_000_000
         assert math.isfinite(float(row[1]))
         assert float(row[2]) >= 0  # preço com piso 0
 
-    def test_insert_estoque_clampa_excesso(self, conn):
-        db.insert_estoque(conn, {
-            "produto": "EstBig", "categoria": "C", "unidade": "UN",
-            "quantidade": "9e12", "estoque_min": "0", "preco_unit": "1",
-            "fornecedor": "F", "observacoes": "",
-        })
-        q = conn.execute("SELECT quantidade FROM estoque WHERE produto='EstBig'").fetchone()[0]
-        assert float(q) <= 1_000_000  # finito mas absurdo → cap
+    def test_insert_estoque_rejeita_excesso_sem_inventar_saldo(self, conn):
+        with pytest.raises(ValidationError):
+            db.insert_estoque(conn, {
+                "produto": "EstBig", "categoria": "C", "unidade": "UN",
+                "quantidade": "9e12", "estoque_min": "0", "preco_unit": "1",
+                "fornecedor": "F", "observacoes": "",
+            })
+        assert conn.execute("SELECT id FROM estoque WHERE produto='EstBig'").fetchone() is None
 
 
 # ── A2: reposição que falha bloqueia (item excluído do estoque) ──────
@@ -110,7 +112,7 @@ class TestA3_ItemRepetido:
         eid, rid = self._setup_dup()
         html = client.get(f"/kits/devolver/{rid}").get_data(as_text=True)
         assert html.count(f'name="ok_{eid}"') == 1     # antes: 2 inputs de mesmo nome
-        assert 'value="10.0"' in html                  # default = total (5+5), não 5
+        assert 'value="10,00"' in html                  # default = total (5+5), não 5
 
     def test_devolver_total_credita_total(self, client, csrf_token):
         eid, rid = self._setup_dup()
@@ -128,11 +130,11 @@ class TestA4_TetoKits:
         conn = db.get_conn()
         before = conn.execute("SELECT COUNT(*) FROM kit_retiradas").fetchone()[0]
         conn.close()
-        r = client.post("/kits/retirar", data={
+        r = post_form(client, "/kits/retirar", data={
             "csrf_token": csrf_token, "responsavel_id": "1",
             "kit_ids": [str(i) for i in range(1, 61)],  # 60 > 50
         })
-        assert r.status_code == 302
+        assert r.status_code == 200
         conn = db.get_conn()
         after = conn.execute("SELECT COUNT(*) FROM kit_retiradas").fetchone()[0]
         conn.close()

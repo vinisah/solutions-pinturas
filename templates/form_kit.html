@@ -10,22 +10,23 @@
 <div class="form-card" style="max-width:900px">
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="operacao_token" value="{{ operacao_token }}">
     <div class="row g-3 mb-4">
       <div class="col-md-4">
-        <label class="form-label">Código do Kit</label>
-        <input type="text" name="codigo" class="form-control" placeholder="KIT-001" value="{{ item.codigo if item else '' }}">
+        <label for="kit-codigo" class="form-label">Código do Kit</label>
+        <input type="text" id="kit-codigo" name="codigo" class="form-control" placeholder="KIT-001" value="{{ request.form.get('codigo', item.codigo if item else '') }}">
       </div>
       <div class="col-md-8">
-        <label class="form-label">Nome do Kit *</label>
-        <input type="text" name="nome" class="form-control" placeholder="Ex: Kit Pintura Completo" value="{{ item.nome if item else '' }}" required>
+        <label for="kit-nome" class="form-label">Nome do Kit *</label>
+        <input type="text" id="kit-nome" name="nome" class="form-control" placeholder="Ex: Kit Pintura Completo" value="{{ request.form.get('nome', item.nome if item else '') }}" required>
       </div>
       <div class="col-12">
-        <label class="form-label">Descrição</label>
-        <textarea name="descricao" class="form-control" rows="2" placeholder="Finalidade ou observações do kit">{{ item.descricao if item else '' }}</textarea>
+        <label for="kit-descricao" class="form-label">Descrição</label>
+        <textarea id="kit-descricao" name="descricao" class="form-control" rows="2" placeholder="Finalidade ou observações do kit">{{ request.form.get('descricao', item.descricao if item else '') }}</textarea>
       </div>
     </div>
 
-    <h6 style="color:var(--ob-navy);font-weight:700;margin-bottom:12px"><i class="fa fa-boxes-stacked me-2" style="color:var(--ob-orange)"></i>Itens do Estoque</h6>
+    <h6 style="color:var(--gray-900);font-weight:700;margin-bottom:12px"><i class="fa fa-boxes-stacked me-2" style="color:var(--ob-orange)"></i>Itens do Estoque</h6>
     <div class="table-responsive tcard mb-4">
       <table class="table table-sm mb-0">
         <thead><tr><th scope="col">ID</th><th scope="col">Produto</th><th scope="col">Categoria</th><th scope="col">Disponível</th><th scope="col" style="width:120px">Quantidade no Kit</th></tr></thead>
@@ -39,15 +40,15 @@
             <td><code style="color:var(--ob-orange);font-size:.75rem">E-{{ '%03d'|format(e.id) }}</code></td>
             <td><strong>{{ e.produto }}</strong></td>
             <td><small class="text-muted">{{ e.categoria }}</small></td>
-            <td>{{ e.quantidade|int }} {{ e.unidade }}</td>
-            <td><input type="number" name="estoque_{{ e.id }}" class="form-control form-control-sm" min="0" value="{{ cur_qty }}" placeholder="0"></td>
+            <td>{{ e.quantidade|numero_br }} {{ e.unidade }}</td>
+            <td><input type="text" inputmode="decimal" aria-label="Quantidade de {{ e.produto }}" name="estoque_{{ e.id }}" class="form-control form-control-sm" value="{{ request.form.get('estoque_' ~ e.id, cur_qty) }}" placeholder="0"></td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
 
-    {{ ui.form_buttons('kits', save_label='Salvar Kit', style='padded', mt_class='') }}
+    {{ ui.form_buttons('cadastros_kits', save_label='Salvar Kit', style='padded', mt_class='') }}
   </form>
 </div>
 {% endblock %}

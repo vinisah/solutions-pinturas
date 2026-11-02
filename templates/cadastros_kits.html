@@ -6,31 +6,31 @@
 <div class="ph">
   <div class="ph-body">
     <h1><i class="fa fa-box-open me-2"></i>Kits Cadastrados</h1>
-    <p>Itens são fixos após a criação — não podem ser alterados</p>
+    <p>Os itens não podem ser alterados após a criação do kit.</p>
   </div>
-  <a href="{{ url_for('cadastros_kit_novo') }}" class="btn-ob"><i class="fa fa-plus me-1"></i>Novo Kit</a>
+  {% if can_route('cadastros_kit_novo') %}<a href="{{ url_for('cadastros_kit_novo') }}" class="btn-ob"><i class="fa fa-plus me-1"></i>Novo Kit</a>{% endif %}
 </div>
 
 <div class="tcard">
   <div class="table-responsive">
-    <table class="table mb-0">
+    <table class="table mb-0" data-ui-records data-ui-primary="0" data-ui-meta="1" data-ui-status="-1">
       <thead>
-        <tr><th scope="col">Kit</th><th scope="col">Código</th><th scope="col">Itens</th>{% if current_user.role == 'admin' %}<th scope="col">Ações</th>{% endif %}</tr>
+        <tr><th scope="col">Kit</th><th scope="col">Código</th><th scope="col">Itens</th>{% if can('kits.excluir') %}<th scope="col">Ações</th>{% endif %}</tr>
       </thead>
       <tbody>
         {% for k in kits %}
         <tr>
           <td><strong>{{ k.nome }}</strong>{% if k.descricao %}<div style="font-size:12px;color:var(--gray-400)">{{ k.descricao }}</div>{% endif %}</td>
-          <td>{% if k.codigo %}<span class="code">{{ k.codigo }}</span>{% else %}—{% endif %}</td>
+          <td>{% if k.codigo %}<span class="code">{{ k.codigo }}</span>{% else %}Não informado{% endif %}</td>
           <td>
-            {% for it in k.itens %}<span class="bs bs-andamento" style="margin:2px">{{ it.item_nome }} ×{{ it.quantidade }}</span>{% else %}—{% endfor %}
+            {% for it in k.itens %}<span class="bs bs-andamento" style="margin:2px">{{ it.item_nome }} ×{{ it.quantidade|numero_br }}</span>{% else %}Não informado{% endfor %}
           </td>
-          {% if current_user.role == 'admin' %}
+          {% if can('kits.excluir') %}
           <td>
             <form method="post" action="{{ url_for('excluir_kit', id_=k.id) }}" style="display:inline"
-                  onsubmit="return confirm('Excluir o kit {{ k.nome }}?');">
+                  onsubmit='return confirm({{ ("Enviar o kit " ~ k.nome ~ " para a lixeira?")|tojson }});'>
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <button type="submit" class="btn btn-ob-outline btn-ob-sm" style="border-color:#FFCDC9;color:#CC2E26" title="Excluir">
+              <button type="submit" class="btn btn-ob-outline btn-ob-sm" style="border-color:#FFCDC9;color:#CC2E26" title="Excluir" aria-label="Enviar {{ k.nome }} para a lixeira">
                 <i class="fa fa-trash"></i>
               </button>
             </form>
@@ -40,7 +40,7 @@
         {% else %}
         <tr><td colspan="4" class="text-center py-5 text-muted">
           <i class="fa fa-box-open fa-2x mb-2 d-block opacity-25"></i>Nenhum kit cadastrado.
-          <a href="{{ url_for('cadastros_kit_novo') }}">Criar primeiro kit</a>
+          {% if can_route('cadastros_kit_novo') %}<a href="{{ url_for('cadastros_kit_novo') }}">Criar primeiro kit</a>{% endif %}
         </td></tr>
         {% endfor %}
       </tbody>

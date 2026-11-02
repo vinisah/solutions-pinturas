@@ -22,9 +22,9 @@ o teto de uso e se vale migrar de SQLite para Postgres no futuro.
 5. Observe **RPS** (requisições/seg), **tempo de resposta** (p95) e **falhas**.
 
 ## Credenciais
-Por padrão usa `admin`/`admin`. Para outro usuário:
-- Windows: `set LOAD_USER=admin & set LOAD_PASS=suasenha`
-- Linux/Mac: `LOAD_USER=admin LOAD_PASS=suasenha locust ...`
+Use uma conta exclusiva do ambiente de teste. `LOAD_PASS` é obrigatória:
+- Windows: `set LOAD_USER=admin & set LOAD_PASS=<senha-do-ambiente-de-teste>`
+- Linux/Mac: `LOAD_USER=admin LOAD_PASS=<senha-do-ambiente-de-teste> locust ...`
 
 ## O que o teste simula
 Cada usuário virtual faz login e navega: dashboard, ferramentas, estoque, movimentações,

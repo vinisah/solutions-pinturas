@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% import 'macros/_ui.html' as ui %}
+{% import "macros/_records.html" as records %}
 {% block title %}Clientes{% endblock %}
 {% block topbar_title %}Clientes{% endblock %}
 {% block content %}
@@ -8,50 +10,32 @@
 </div>
 
 <div class="d-flex gap-2 mb-3">
-  <a href="{{ url_for('novo_cliente') }}" class="btn-ob"><i class="fa fa-plus me-1"></i>Novo Cliente</a>
-  <a href="{{ url_for('diarios') }}" class="btn-ob-outline ms-auto"><i class="fa fa-book me-1"></i>Diários</a>
+  {% if can('apoio_obras.excluir') or can('apoio_obras.gerenciar') %}
+  {% if can_route('novo_cliente') %}<a href="{{ url_for('novo_cliente') }}" class="btn-ob"><i class="fa fa-plus me-1"></i>Novo Cliente</a>{% endif %}
+  {% endif %}
+  {% if can_route('diarios') %}<a href="{{ url_for('diarios') }}" class="btn-ob-outline ms-auto"><i class="fa fa-book me-1"></i>Diários</a>{% endif %}
 </div>
 
-<div class="tcard">
-  <div class="tcard-header">
-    <div>
-      <div class="tcard-title">Clientes</div>
-      <div class="tcard-sub">{{ items|length }} cadastrado(s)</div>
-    </div>
-  </div>
-  <div class="table-responsive">
-    <table class="table mb-0">
-      <thead>
-        <tr>
-          <th scope="col">Nome</th><th scope="col">CNPJ/CPF</th>
-          <th scope="col">Contato</th><th scope="col">Telefone</th>
-          <th scope="col">Situação</th><th scope="col" class="text-end">Ações</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for c in items %}
-        <tr>
-          <td><strong>{{ c.nome }}</strong></td>
-          <td><span class="code">{{ c.cnpj_cpf or '—' }}</span></td>
-          <td>{{ c.contato or '—' }}</td>
-          <td>{{ c.telefone or '—' }}</td>
-          <td>{{ 'Ativo' if c.ativo else 'Inativo' }}</td>
-          <td class="text-end">
-            <a href="{{ url_for('editar_cliente', id_=c.id) }}" class="btn btn-ob-outline btn-ob-sm"><i class="fa fa-pen"></i></a>
-            {% if current_user.role == 'admin' %}
-            <form method="post" action="{{ url_for('excluir_cliente', id_=c.id) }}" style="display:inline"
-                  onsubmit="return confirm('Excluir este cliente?')">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <button class="btn btn-ob-outline btn-ob-sm" type="submit"><i class="fa fa-trash"></i></button>
-            </form>
+<section data-record-browser>
+{{ records.search("buscar-clientes", "Buscar nesta lista") }}
+<div class="ui-record-list">
+{% for c in items %}
+<details class="ui-record" data-record><summary class="ui-record-summary"><span class="ui-record-icon"><i class="fa fa-building" aria-hidden="true"></i></span><span class="ui-record-title"><strong>{{ c.nome }}</strong><small>{{ c.contato or 'Contato não informado' }}</small></span><span class="bs {{ "bs-ativo" if c.ativo else "bs-inativo" }}">{{ "Ativo" if c.ativo else "Inativo" }}</span>{{ records.expand_label() }}</summary>
+<div class="ui-record-body"><dl class="ui-facts">
+{{ records.field('CPF/CNPJ', c.cnpj_cpf) }}
+{{ records.field('Telefone', c.telefone) }}
+{{ records.field('E-mail', c.email) }}
+{{ records.field('Observações', c.observacoes) }}
+</dl>
+{% if c.documento_a_conferir %}<p class="ui-note">Documento a conferir</p>{% endif %}
+<div class="ui-actions">            {% if can('apoio_obras.excluir') or can('apoio_obras.gerenciar') %}
+            {% if can_route('editar_cliente') %}<a href="{{ url_for('editar_cliente', id_=c.id) }}" class="btn btn-ob-outline btn-ob-sm" aria-label="Editar {{ c.nome }}"><i class="fa fa-pen" aria-hidden="true"></i> Editar</a>{% endif %}
             {% endif %}
-          </td>
-        </tr>
-        {% else %}
-        <tr><td colspan="6" class="text-center py-4 text-muted">Nenhum cliente cadastrado.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+            {% if can('apoio_obras.excluir') %}
+            {{ ui.delete_btn(url_for('excluir_cliente', id_=c.id), c.nome, 'Enviar cliente para a lixeira?', recuperavel=True, compact=False) }}
+            {% endif %}
 </div>
+</div></details>
+{% else %}<div class="tcard empty-state"><p>Nenhum cliente cadastrado.</p></div>{% endfor %}
+</div><p class="ui-search-empty" hidden>Nenhum registro corresponde à busca nesta lista.</p></section>
 {% endblock %}

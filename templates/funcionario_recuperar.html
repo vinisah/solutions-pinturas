@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block title %}Recuperar funcionário{% endblock %}
+{% block topbar_title %}Recuperar funcionário{% endblock %}
+{% block content %}
+<div class="ph"><h1>Conferir recuperação</h1><p>O cadastro voltará como Inativo. A ativação exige conferir e editar sua situação.</p></div>
+<div class="form-card">
+  <h2 style="overflow-wrap:anywhere">{{ item.nome }}</h2>
+  <p>{{ item.funcao or 'Função não informada' }} · Retirado em {{ item.excluido_em|data_hora_br }}</p>
+  <p>As entregas pessoais e a identificação serão preservadas. A recuperação não cria conta de acesso nem recompõe equipes.</p>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="operacao_token" value="{{ operacao_token }}">
+    <input type="hidden" name="versao" value="{{ versao }}">
+    <label for="motivo-recuperacao" class="form-label">Motivo da recuperação *</label>
+    <textarea id="motivo-recuperacao" name="motivo" class="form-control" required maxlength="1000" rows="3">{{ request.form.get('motivo','') }}</textarea>
+    <div class="d-flex flex-wrap gap-2 mt-3">
+      <button type="submit" class="btn-ob">Recuperar como Inativo</button>
+      <a href="{{ request.path }}" class="btn-ob-outline">Reabrir dados atuais</a>
+      {% if can_route('funcionarios_desligados') %}<a href="{{ url_for('funcionarios_desligados') }}" class="btn-ob-outline">Cancelar</a>{% endif %}
+    </div>
+  </form>
+</div>
+{% endblock %}

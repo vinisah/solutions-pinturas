@@ -5,7 +5,7 @@
 {% block content %}
 <div class="page-header">
   <h1><i class="fa fa-wrench me-2"></i>{{ acao }} Ferramenta</h1>
-  <p>{% if acao == 'Nova' %}O número será atribuído automaticamente por tipo{% else %}Editar dados da ferramenta{% endif %}</p>
+  <p>{% if acao == 'Nova' %}Numeração automática e independente por categoria{% else %}Editar dados da ferramenta{% endif %}</p>
 </div>
 
 <div class="form-card">
@@ -13,24 +13,32 @@
   <div class="mb-3 p-3" style="background:var(--gray-100);border-radius:10px;border-left:4px solid var(--amber)">
     <strong style="font-size:1.1rem;color:var(--gray-900)">{{ item.label }}</strong>
     <span class="badge-status ms-2 {{ 'badge-disponivel' if item.status=='Disponível' else ('badge-em-uso' if item.status=='Em Uso' else 'badge-manutencao') }}">{{ item.status }}</span>
-    <div style="font-size:.8rem;color:#888;margin-top:3px">Cadastrada em {{ item.data_cadastro }}</div>
+    <div style="font-size:.8rem;color:#888;margin-top:3px">Cadastrada em {{ item.data_cadastro|data_br }}</div>
   </div>
   {% endif %}
 
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if not item %}<input type="hidden" name="operacao_token" value="{{ operacao_token }}">{% endif %}
+    {% if item %}
+    <input type="hidden" name="versao" value="{{ request.form.get('versao', item.versao) }}">
+    {% if request.method == 'POST' %}
+    <p><a href="{{ request.path }}">Reabrir os dados atuais</a> · copie suas anotações antes de sair deste formulário.</p>
+    {% endif %}
+    {% endif %}
     <div class="row g-3">
 
       {% if not item %}
       <div class="col-12">
-        <label class="form-label">Tipo de Ferramenta *</label>
-        <select name="tipo" class="form-select" required>
-          <option value="">— Selecione o tipo —</option>
+        <label for="tipo" class="form-label">Categoria da ferramenta *</label>
+        <select id="tipo" name="tipo" class="form-select" required>
+          <option value="">Selecione a categoria</option>
           {% for t in tipos %}
-          <option value="{{ t }}">{{ t }}</option>
+          <option value="{{ t }}" {{ 'selected' if request.form.get('tipo') == t else '' }}>{{ t }}</option>
           {% endfor %}
         </select>
-        <div class="form-text text-muted">O número sequencial será atribuído automaticamente. Ex: se já existem 3 Lixadeiras, essa será a Lixadeira 4.</div>
+        <div class="form-text text-muted">A próxima ferramenta recebe o maior número atualmente cadastrado nesta categoria + 1. Se existe apenas a Lavadora Elétrica 1, a próxima será 2. Ferramentas excluídas permanecem no histórico, sem reservar números.</div>
+        {% if can_route('categorias_ferramenta') %}<a href="{{ url_for('categorias_ferramenta') }}">Editar nomes e agrupamentos das categorias</a>{% endif %}
       </div>
       {% else %}
       <div class="col-12">
@@ -41,88 +49,80 @@
       {% endif %}
 
       <div class="col-12">
-        <label class="form-label d-flex align-items-center justify-content-between">
+        <label for="marca" class="form-label d-flex align-items-center justify-content-between">
           <span>Marca</span>
-          <a href="{{ url_for('marcas_ferramenta') }}" target="_blank"
+          {% if can_route('marcas_ferramenta') %}<a href="{{ url_for('marcas_ferramenta') }}" target="_blank"
              class="btn btn-ob-outline btn-ob-sm" title="Gerenciar marcas">
             <i class="fa fa-plus me-1"></i>Gerenciar marcas
-          </a>
+          </a>{% endif %}
         </label>
-        <select name="marca" class="form-select">
-          <option value="">— Sem marca —</option>
+        <select id="marca" name="marca" class="form-select">
+          <option value="">Sem marca</option>
           {% for m in marcas %}
-          <option value="{{ m }}" {{ 'selected' if item and item.marca == m else '' }}>{{ m }}</option>
+          <option value="{{ m }}" {{ 'selected' if request.form.get('marca', item.marca if item else '') == m else '' }}>{{ m }}</option>
           {% endfor %}
         </select>
         <div class="form-text text-muted">Marcas repetidas são permitidas. Cadastre novas em "Gerenciar marcas".</div>
       </div>
 
       <div class="col-md-4">
-        <label class="form-label">Status *</label>
-        <select name="status" class="form-select" required>
-          {% for s in ['Disponível','Em Uso','Manutenção'] %}
-          <option {{ 'selected' if item and item.status == s else '' }}>{{ s }}</option>
-          {% endfor %}
-        </select>
+        <label for="situacao" class="form-label">Situação</label>
+        <input id="situacao" class="form-control" value="{{ item.status if item else 'Disponível' }}" readonly>
+        <div class="form-text">Retiradas e devoluções são registradas em Movimentações. Reparos são registrados em Manutenção.</div>
       </div>
 
       <div class="col-md-8">
-        <label class="form-label">Local Atual</label>
-        <select name="local" class="form-select">
+        <label for="local" class="form-label">Local Atual</label>
+        <select id="local" name="local" class="form-select" {{ 'disabled' if item and item.status != 'Disponível' else '' }}>
           {% for loc in locais %}
-          <option {{ 'selected' if item and item.local == loc else '' }}>{{ loc }}</option>
+          <option {{ 'selected' if request.form.get('local', item.local if item else 'Depósito') == loc else '' }}>{{ loc }}</option>
           {% endfor %}
         </select>
       </div>
 
+      {% if item and item.responsavel_nome %}
       <div class="col-12">
-        <label class="form-label">Responsável</label>
-        <select name="responsavel_id" class="form-select">
-          <option value="">— Nenhum (disponível no depósito) —</option>
-          {% for f in funcionarios %}
-          <option value="{{ f.id }}" {{ 'selected' if item and item.responsavel_id == f.id else '' }}>
-            {{ f.nome }} — {{ f.funcao }}
-          </option>
-          {% endfor %}
-        </select>
+        <label for="responsavel" class="form-label">Responsável pela retirada</label>
+        <input id="responsavel" class="form-control" value="{{ item.responsavel_nome }}" readonly>
       </div>
+      {% endif %}
 
       <div class="col-12">
-        <label class="form-label">Observações</label>
-        <textarea name="observacoes" class="form-control" rows="2"
-          placeholder="Estado, revisões, notas...">{{ item.observacoes if item else '' }}</textarea>
+        <label for="observacoes" class="form-label">Observações</label>
+        <textarea id="observacoes" name="observacoes" maxlength="1000" class="form-control" rows="2"
+          placeholder="Estado, revisões, notas...">{{ request.form.get('observacoes', item.observacoes if item else '') }}</textarea>
       </div>
     </div>
 
     {{ ui.form_buttons('ferramentas') }}
   </form>
 
-  {# Zona de exclusao — ADMIN-ONLY. Histórico de manutenção é preservado. #}
-  {% if item and current_user.role == 'admin' %}
+  {# Zona de exclusao · ADMIN-ONLY. Histórico de manutenção é preservado. #}
+  {% if item and can('ferramentas.excluir') %}
   <div style="margin-top:24px;padding-top:18px;border-top:2px solid #FFCDC9">
     <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
       <div style="flex:1;min-width:260px">
         <div style="font-size:.9rem;font-weight:700;color:#CC2E26">
-          <i class="fa fa-skull-crossbones me-1"></i>Zona de exclusão (admin)
+          <i class="fa fa-skull-crossbones me-1"></i>Excluir ferramenta
         </div>
         <div style="font-size:.78rem;color:var(--gray-700);margin-top:4px;line-height:1.45">
-          Ação <strong>irreversível</strong>. Ao excluir:
+          O cadastro será enviado à <strong>lixeira</strong>. Ao excluir:
           <ul style="margin:4px 0 0 18px;padding:0;font-size:.78rem;color:var(--gray-500)">
-            <li><strong>{{ refs.componentes }}</strong> componente(s)</li>
+            <li><strong>{{ refs.componentes }}</strong> componente(s) serão arquivados para recuperação</li>
             <li><strong>{{ refs.manutencoes }}</strong> manutenção(ões) serão preservadas no histórico</li>
-            <li><strong>{{ refs.movimentacoes }}</strong> movimentação(ões){% if refs.movimentacoes %} (incluindo ativas){% endif %}</li>
+            <li><strong>{{ refs.movimentacoes }}</strong> movimentação(ões) permanecerão no histórico</li>
           </ul>
           <div style="margin-top:6px;font-style:italic">
-            Se houver manutenção aberta, conclua-a antes. Custos e reincidências permanecerão nos indicadores.
+            Conclua retiradas e manutenções abertas antes de excluir. Custos e reincidências permanecerão nos indicadores.
           </div>
         </div>
       </div>
-      {{ ui.delete_btn(url_for('excluir_ferramenta', id_=item.id), item.label, 'Excluir ferramenta DEFINITIVAMENTE?', compact=False) }}
+      {{ ui.delete_btn(url_for('excluir_ferramenta', id_=item.id), item.label, 'Enviar ferramenta para a lixeira?', compact=False, recuperavel=True) }}
     </div>
   </div>
   {% elif item %}
   <div style="margin-top:20px;padding:10px 14px;background:var(--gray-100);border-radius:8px;font-size:.78rem;color:var(--gray-500)">
-    <i class="fa fa-info-circle me-1"></i>Exclusão de ferramentas é restrita ao administrador.
+    <i class="fa fa-info-circle me-1"></i>Seu perfil não permite excluir ferramentas.
   </div>
   {% endif %}
 </div>

@@ -50,56 +50,32 @@ class TestErrorHandlers:
         r = client.get("/rota_inexistente_xyz_12345")
         assert r.status_code == 404
 
-    def test_validation_error_handler_dispara(self, client, csrf_token):
-        """POST /pedidos/novo com solicitante vazio → CampoObrigatorioError
-        que NÃO é capturado localmente, vai pro errorhandler global.
-        Mas a route trata localmente — então usaremos route com validação DB."""
-        # Confirma item de pedido com status_item inválido via DB
-        import database as db
-        from exceptions import StatusInvalidoError
-        conn = db.get_conn()
-        pid = db.criar_pedido(
-            conn, "X", None, "", "",
-            [{"nome": "I", "quantidade": 1}], "admin"
-        )
-        item_id = conn.execute(
-            "SELECT id FROM pedido_itens WHERE pedido_id=? LIMIT 1", (pid,)
-        ).fetchone()["id"]
-        conn.close()
-        # POST com status inválido → StatusInvalidoError → errorhandler global
-        response = client.post(f"/pedidos/{pid}/concluir", data={
-            "csrf_token": csrf_token,
-            f"status_{item_id}": "STATUS_BIZARRO_INVALIDO",
-            f"qtd_atendida_{item_id}": "1",
-            f"motivo_{item_id}": "",
-        })
-        # errorhandler ValidationError redireciona
+    def test_validation_error_handler_dispara(self, client, monkeypatch):
+        """Erro não tratado pela rota deve chegar ao handler global."""
+        from exceptions import ValidationError
+        def falhar():
+            raise ValidationError("Falha de validação controlada")
+        monkeypatch.setitem(client.application.view_functions, 'dashboard', falhar)
+        response = client.get('/')
         assert response.status_code == 302
+        assert response.headers['Location'] == '/'
+        with client.session_transaction() as sess:
+            assert ('error', 'Falha de validação controlada') in sess['_flashes']
 
-    def test_referrer_relativo_redireciona_para_referrer(self, client, csrf_token):
-        """ValidationError com referrer relativo redireciona para ele."""
-        import database as db
-        from exceptions import StatusInvalidoError
-        conn = db.get_conn()
-        pid = db.criar_pedido(
-            conn, "X", None, "", "",
-            [{"nome": "I", "quantidade": 1}], "admin"
-        )
-        item_id = conn.execute(
-            "SELECT id FROM pedido_itens WHERE pedido_id=? LIMIT 1", (pid,)
-        ).fetchone()["id"]
-        conn.close()
-        response = client.post(
-            f"/pedidos/{pid}/concluir",
-            data={
-                "csrf_token": csrf_token,
-                f"status_{item_id}": "INVALIDO_XX",
-                f"qtd_atendida_{item_id}": "1",
-                f"motivo_{item_id}": "",
-            },
-            headers={"Referer": "/pedidos"}
-        )
+    @pytest.mark.parametrize('referer,destino', [
+        ('/pedidos', '/pedidos'),
+        ('https://externo.example/pedidos', '/'),
+        ('//externo.example/pedidos', '/'),
+    ])
+    def test_referrer_do_handler_global(self, client, monkeypatch, referer, destino):
+        """O handler usa caminho local e recusa destino externo."""
+        from exceptions import ValidationError
+        def falhar():
+            raise ValidationError("Falha de validação controlada")
+        monkeypatch.setitem(client.application.view_functions, 'dashboard', falhar)
+        response = client.get('/', headers={'Referer': referer})
         assert response.status_code == 302
+        assert response.headers['Location'] == destino
 
 
 class TestContextProcessor:

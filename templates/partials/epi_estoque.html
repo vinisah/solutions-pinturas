@@ -1,0 +1,12 @@
+<div id="stock-results" data-query="{{ filtro }}" data-situation="{{ situacao }}" data-counts="{{ contagens|tojson|forceescape }}">
+  <div class="stock-result-summary" role="status" aria-live="polite"><p><strong>{{ items|length }}</strong> de {{ total }} itens nesta seção · {{ dict(situacoes)[situacao] }}</p>{% if aproximada %}<p class="stock-approximation">Busca aproximada para “{{ filtro }}”. Confira os itens encontrados.</p>{% endif %}</div>
+  {% if can('estoque.financeiro') %}<p class="epi-muted">Valor conhecido dos itens exibidos: <strong>{{ valor_total|brl }}</strong>{% if custos_pendentes %} · {{ custos_pendentes }} item(ns) com valor a conferir, fora deste total.{% endif %}</p>{% endif %}
+  {% for grupo,linhas in grupos.items() %}<details class="epi-group" open><summary><span>{{ grupo }}</span><small>{{ linhas|length }} modelo(s)</small></summary><div>
+    {% for i in linhas %}<a class="epi-stock-row" data-stock-id="{{ i.id }}" href="{{ url_for('epi_item',id_=i.id) }}">
+      {% if i.foto_id %}<img class="epi-thumb" src="{{ url_for('epi_arquivo',id_=i.foto_id) }}" alt="Foto de {{ i.produto }}" loading="lazy" width="52" height="52">{% else %}<span class="epi-thumb epi-placeholder" aria-hidden="true"><i class="fa fa-shield-halved"></i></span>{% endif %}
+      <span class="epi-product"><strong>{{ i.produto }}</strong><small>CA {{ i.ca or 'não informado' }}{% if i.tamanho %} · {{ i.tamanho }}{% endif %}</small></span>
+      <span class="epi-stock-qty"><strong>{{ i.quantidade_exibida|numero_br }} {{ i.unidade }}</strong><small>Mínimo: {{ i.minimo_exibido|numero_br }}</small></span>
+      <span class="epi-status {{ 'epi-warning' if i.critico }}">{{ 'Crítico' if i.critico else 'Estoque adequado' }}</span><span class="epi-open" aria-hidden="true">→</span>
+    </a>{% endfor %}</div></details>{% else %}<div class="epi-empty">Nenhum item encontrado com esta busca e situação.</div>{% endfor %}
+  {% if filtro or situacao %}<a href="{{ url_for('estoque_epis') }}" data-stock-clear>Limpar busca e filtros</a>{% endif %}
+</div>

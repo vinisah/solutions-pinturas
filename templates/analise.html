@@ -1,74 +1,43 @@
 {% extends "base.html" %}
-{% block title %}Análise de Cuidado{% endblock %}
-{% block topbar_title %}Análise de Cuidado por Funcionário{% endblock %}
+{% block title %}Movimentações por pessoa{% endblock %}
+{% block topbar_title %}Movimentações por pessoa{% endblock %}
 {% block content %}
-
-<div class="ph">
-  <div class="ph-icon" style="color:var(--amber)"><i class="fa fa-chart-bar"></i></div>
-  <div class="ph-body">
-    <h1>Análise de Cuidado</h1>
-    <p>Pontuação baseada em movimentações ativas por funcionário</p>
-  </div>
-</div>
-
-<div class="grid-3">
-  {% for s in scores %}
-  {% set func = s.funcionario %}
-  {% set score_color = '#34C759' if s.score >= 80 else ('#F5A623' if s.score >= 50 else '#FF3B30') %}
-  <div class="tcard">
-    <div class="tcard-body">
-
-      <!-- Cabeçalho: avatar + nome + pontuação -->
-      <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
-        <div class="avatar">{{ func.nome[0].upper() }}</div>
-        <div style="flex:1;min-width:0">
-          <div style="font-weight:700;font-size:14px;color:var(--gray-900);
-                      white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-            {{ func.nome }}
-          </div>
-          <div style="font-size:11.5px;color:var(--gray-400);margin-top:2px">
-            {{ func.funcao or '—' }}
-          </div>
-        </div>
-        <div style="font-size:26px;font-weight:800;letter-spacing:-0.03em;
-                    flex-shrink:0;color:{{ score_color }}">
-          {{ s.score }}
-        </div>
-      </div>
-
-      <!-- Barra de pontuação -->
-      <div class="score-bar" style="margin-bottom:14px">
-        <div class="score-bar-fill" style="width:{{ s.score }}%;background:{{ score_color }}"></div>
-      </div>
-
-      <!-- Stats: movimentações / devolvidas / em aberto -->
-      <div style="display:flex;border-top:1px solid var(--gray-200);padding-top:12px">
-        <div style="flex:1;text-align:center;padding:0 6px">
-          <div style="font-weight:700;font-size:17px;color:var(--gray-900)">{{ s.total }}</div>
-          <div style="font-size:11px;color:var(--gray-400);margin-top:3px;white-space:nowrap">Movimentações</div>
-        </div>
-        <div style="width:1px;background:var(--gray-200);flex-shrink:0"></div>
-        <div style="flex:1;text-align:center;padding:0 6px">
-          <div style="font-weight:700;font-size:17px;color:var(--green)">{{ s.concluidas }}</div>
-          <div style="font-size:11px;color:var(--gray-400);margin-top:3px;white-space:nowrap">Devolvidas</div>
-        </div>
-        <div style="width:1px;background:var(--gray-200);flex-shrink:0"></div>
-        <div style="flex:1;text-align:center;padding:0 6px">
-          <div style="font-weight:700;font-size:17px;color:var(--amber)">{{ s.ativas }}</div>
-          <div style="font-size:11px;color:var(--gray-400);margin-top:3px;white-space:nowrap">Em aberto</div>
-        </div>
-      </div>
-
+<div class="ph"><div class="ph-body">
+  <h1>Movimentações por pessoa</h1>
+  <p>Ferramentas vinculadas aos funcionários cadastrados, em todo o histórico disponível.</p>
+</div></div>
+<div class="tcard" style="margin-bottom:18px"><div class="tcard-body">
+  <p>Uma movimentação em aberto pode representar uma ferramenta em uso. Esses números não avaliam o cuidado ou o desempenho da pessoa.</p>
+  <p>Devolvidas considera apenas movimentações concluídas. Registros corrigidos ficam fora da contagem; situações não reconhecidas aparecem em “A conferir”. Cada movimentação conta uma vez, independentemente da quantidade de itens.</p>
+</div></div>
+<div class="ui-record-list ui-people-list">
+{% for s in scores %}
+{% set func = s.funcionario %}
+<details class="ui-record"><summary class="ui-record-summary"><span class="avatar">{{ (func.nome or "?")[0].upper() }}</span><span class="ui-record-title"><strong>{{ func.nome or "Nome não informado" }}</strong><small>{{ func.funcao or "Função não informada" }} · {{ func.status or "Situação não informada" }}</small></span><span class="ui-count"><strong>{{ s.ativas }}</strong> em aberto</span><span class="ui-expand"><i class="fa fa-chevron-down" aria-hidden="true"></i></span></summary><div class="ui-record-body">
+  <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
+    <div class="avatar">{{ (func.nome or '?')[0].upper() }}</div>
+    <div style="min-width:0;overflow-wrap:anywhere">
+      <strong>{{ func.nome or 'Nome não informado' }}</strong>
+      <div>{{ func.funcao or 'Função não informada' }} · {{ func.status or 'Situação não informada' }}</div>
+      <small>Funcionário #{{ func.id }}</small>
     </div>
   </div>
-  {% else %}
-  <div class="tcard" style="grid-column:1/-1">
-    <div class="empty-state">
-      <i class="fa fa-chart-bar"></i>
-      <p>Nenhum dado de movimentação disponível.</p>
-    </div>
-  </div>
-  {% endfor %}
+  <dl style="display:grid;grid-template-columns:1fr auto;gap:8px;margin:0">
+    <dt>Movimentações</dt><dd style="margin:0">{{ s.total }}</dd>
+    <dt>Devolvidas</dt><dd style="margin:0">{{ s.concluidas }}</dd>
+    <dt>Em aberto</dt><dd style="margin:0">{{ s.ativas }}</dd>
+    <dt>A conferir</dt><dd style="margin:0">{{ s.a_conferir }}</dd>
+  </dl>
+  {% if not s.total %}<p>Nenhuma movimentação de ferramenta registrada.</p>{% endif %}
+  {% if s.a_conferir %}<p>Há registros com situação não reconhecida. Confira o histórico antes de considerar as devoluções completas.</p>{% endif %}
+  <p style="margin-top:14px">Ocorrências em kits devolvidos (subtotal legível): <strong>{{ s.perdas_kit|numero_br }}</strong></p>
+  <small>Soma das quantidades registradas como faltantes, quebradas ou perdidas; pode incluir unidades de medida diferentes. Não representa custo nem número de incidentes.</small>
+  <p>Kits em campo: <strong>{{ s.kits.em_campo }}</strong> · Aguardando aprovação: <strong>{{ s.kits.aguardando_aprovacao }}</strong> · Devolvidos: <strong>{{ s.kits.devolvidos }}</strong></p>
+  {% if s.kits.a_conferir %}<p role="note"><strong>{{ s.kits.a_conferir }} retirada(s) de kit a conferir.</strong> Há dados incompletos, inválidos ou situações desconhecidas fora do subtotal. O valor acima não é um total completo.</p>{% endif %}
+  <small>Devoluções aguardando aprovação não entram no subtotal de ocorrências.</small>
+</div></details>
+{% else %}
+<div class="tcard" style="grid-column:1/-1"><div class="empty-state"><p>Nenhum funcionário cadastrado disponível para consulta.</p></div></div>
+{% endfor %}
 </div>
-
 {% endblock %}

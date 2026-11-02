@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+{% block title %}EPI{% endblock %}
+{% block topbar_title %}Equipamentos de proteção{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static',filename='css/epi.css') }}?v={{ asset_v }}">{% endblock %}
+{% block content %}
+<section class="epi-page">
+  <div class="ph epi-heading"><div><h1>Equipamentos de proteção</h1><p>Estoque, entregas e fichas da equipe.</p></div><div class="epi-actions">
+    {% if can('estoque.gerenciar') %}<a class="btn-ob-outline" href="{{ url_for('novo_estoque',tipo='EPI') }}">Cadastrar EPI</a>{% endif %}
+    {% if can('estoque.operar') %}<a class="btn-ob" href="{{ url_for('epi_nova_entrega') }}"><i class="fa fa-plus" aria-hidden="true"></i> Nova entrega</a>{% endif %}
+  </div></div>
+  <div class="epi-metrics"><div><span>Modelos cadastrados</span><strong>{{ total }}</strong></div><a href="{{ url_for('estoque_epis',situacao='critico') }}"><span>Itens para repor</span><strong>{{ criticos }}</strong></a><a href="{{ url_for('estoque_epis',aba='entregas',documentos='pendentes') }}"><span>Novas entregas sem comprovante</span><strong>{{ pendentes }}</strong></a></div>
+  {% include 'partials/epi_nav.html' %}
+  {% if aba == 'estoque' %}
+  <div id="stock-browser" data-url="{{ url_for('estoque_epis') }}">
+    <div class="tool-toolbar stock-toolbar"><nav class="tool-filters stock-filters" aria-label="Situação do estoque">{% for valor,rotulo in situacoes %}<a href="{{ url_for('estoque_epis',situacao=valor,filtro=filtro) }}" data-stock-filter="{{ valor }}" {% if situacao==valor %}aria-current="page"{% endif %}>{{ rotulo }} <span data-stock-count>{{ contagens[valor] }}</span></a>{% endfor %}</nav>
+      <form action="{{ url_for('estoque_epis') }}" method="get" class="tool-search stock-search" id="stock-search" role="search"><input type="hidden" name="situacao" value="{{ situacao }}"><label class="sr-only" for="stock-query">Buscar EPI, categoria, tamanho ou CA</label><input type="search" id="stock-query" name="filtro" value="{{ filtro }}" placeholder="EPI, categoria, tamanho ou CA" maxlength="120" autocomplete="off" aria-describedby="stock-search-help"><button type="submit" aria-label="Buscar EPIs"><i class="fa fa-search" aria-hidden="true"></i></button></form></div>
+    <p id="stock-search-help" class="stock-help">A busca reconhece pequenos erros de digitação. Crítico: saldo igual ou abaixo do mínimo. Abra um EPI para ver sua foto e os detalhes.</p>
+    <p class="tool-network-error" id="stock-network-error" role="alert" hidden>A lista não foi atualizada. <button type="button" data-stock-retry>Tentar novamente</button></p>
+    {% include 'partials/epi_estoque.html' %}
+  </div>
+  {% elif aba == 'pessoas' %}
+    <form class="epi-search" method="get"><input type="hidden" name="aba" value="pessoas"><label for="epi-person-query">Buscar funcionário ou função</label><div><input class="form-control" type="search" id="epi-person-query" name="filtro" value="{{ filtro }}" maxlength="120"><button class="btn-ob-outline">Buscar</button></div></form>
+    <p class="epi-muted">{{ funcionarios|length }} funcionário(s) com registros. As quantidades entregues não representam automaticamente EPIs ainda em uso.</p>
+    <div class="epi-people">{% for f in funcionarios %}<a class="epi-person" href="{{ url_for('epi_ficha',funcionario_id=f.funcionario_id) }}"><span class="epi-avatar" aria-hidden="true">{{ f.funcionario_nome[:1] }}</span><span><strong>{{ f.funcionario_nome }}</strong><small>{{ f.funcao or 'Função não informada' }}{% if f.excluido_em %} · Desligado{% endif %}</small></span><span class="epi-person-meta">{{ f.n_entregas }} registro(s)<small>Última: {{ f.ultima|data_hora_br or 'A conferir' }}</small></span><span>Ver ficha →</span></a>{% else %}<div class="epi-empty">Nenhuma ficha encontrada.</div>{% endfor %}</div>
+  {% elif aba == 'entregas' %}
+    <form class="epi-search" method="get"><input type="hidden" name="aba" value="entregas"><label for="epi-history-query">Buscar funcionário, EPI ou CA</label><div><input class="form-control" type="search" id="epi-history-query" name="filtro" value="{{ filtro }}" maxlength="120"><select class="form-select" name="documentos" aria-label="Comprovante"><option value="">Todas as entregas</option><option value="pendentes" {{ 'selected' if documentos=='pendentes' }}>Novas sem comprovante</option></select><button class="btn-ob-outline">Buscar</button></div></form>
+    <p class="epi-muted">{{ n_entregas }} entrega(s). Registros avulsos sem documento vinculado aparecem como “Não informado”.</p>
+    {% for e in entregas %}<a class="epi-delivery-row" href="{{ url_for('epi_entrega',ref=e.ref) }}"><div><strong>{{ e.nome }}</strong><small>{{ e.timestamp|data_hora_br or 'Data a conferir' }} · {{ e.ref|upper }} · {{ e.motivo }}</small><span>{{ e.itens|length }} tipo(s) de EPI</span></div><span class="epi-status {{ 'epi-warning' if e.documento_status=='Pendente' }}">Comprovante: {{ e.documento_status }}</span><span>Ver entrega →</span></a>{% else %}<div class="epi-empty">Nenhuma entrega encontrada.</div>{% endfor %}
+    <nav class="epi-actions" aria-label="Páginas das entregas">{% if pagina>1 %}<a href="{{ url_for('estoque_epis',aba=aba,pagina=pagina-1,filtro=filtro,documentos=documentos) }}" class="btn-ob-outline">Anterior</a>{% endif %}{% if n_entregas>30 %}<span>Página {{ pagina }}</span>{% endif %}{% if n_entregas>pagina*30 %}<a href="{{ url_for('estoque_epis',aba=aba,pagina=pagina+1,filtro=filtro,documentos=documentos) }}" class="btn-ob-outline">Próxima</a>{% endif %}</nav>
+  {% else %}
+    <p class="epi-muted">Itens recebidos ficam separados até a avaliação. Apenas a reintegração confirmada aumenta o saldo disponível.</p>
+    {% for d in devolucoes %}<div class="epi-delivery-row"><div><strong>{{ d.produto }} · {{ d.quantidade|numero_br }} {{ d.unidade_snapshot or 'unidade não registrada' }}</strong><small>{{ d.funcionario_nome or 'Funcionário no histórico' }} · {{ d.criado_em|data_hora_br }}</small><span>{{ d.motivo }}</span></div><span class="epi-status {{ 'epi-warning' if d.estado=='A conferir' }}">{{ d.estado }}</span>{% if d.estado=='A conferir' and can('estoque.ajustar') %}<a class="btn-ob-outline" href="{{ url_for('epi_avaliar_devolucao',id_=d.id) }}">Avaliar</a>{% else %}<a href="{{ url_for('epi_entrega',ref=d.entrega_ref) }}">Ver entrega →</a>{% endif %}</div>{% else %}<div class="epi-empty">Nenhuma devolução registrada neste controle.</div>{% endfor %}
+  {% endif %}
+</section>
+{% endblock %}
+{% block extra_js %}{% if aba=='estoque' %}<script src="{{ url_for('static',filename='js/estoque-lista.js') }}?v={{ asset_v }}" defer></script>{% endif %}{% endblock %}

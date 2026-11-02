@@ -1,5 +1,5 @@
 {#
-  Macros reutilizáveis de UI — Solutions Pinturas
+  Macros reutilizáveis de UI · Solutions Pinturas
   Uso: {% import "macros/_ui.html" as ui %}
        {{ ui.search_bar('ferramentas', filtro) }}
 #}
@@ -52,7 +52,7 @@
    status: 'Disponível' | 'Em Uso' | 'Manutenção'
 #}
 {% macro status_ferramenta(status) %}
-<span class="bs {{ 'bs-disponivel' if status=='Disponível' else ('bs-emuso' if status=='Em Uso' else 'bs-manutencao') }}">{{ status }}</span>
+<span class="bs {{ 'bs-pecas' if status=='Para peças' else 'bs-disponivel' if status=='Disponível' else ('bs-emuso' if status=='Em Uso' else 'bs-manutencao') }}">{{ status }}</span>
 {% endmacro %}
 
 
@@ -94,9 +94,9 @@
    pergunta   : texto do modal (ex.: 'Excluir obra?')
    compact    : se True, só ícone; se False, ícone + texto
 #}
-{% macro delete_btn(delete_url, nome, pergunta='Excluir item?', compact=True) %}
+{% macro delete_btn(delete_url, nome, pergunta='Excluir item?', compact=True, recuperavel=False) %}
 <button type="button" class="btn btn-ob-outline btn-ob-sm" style="border-color:#FFCDC9;color:#CC2E26"
-        onclick='confirmarExclusao({{ delete_url|tojson }},{{ nome|tojson }},{{ pergunta|tojson }})'
+        onclick='confirmarExclusao({{ delete_url|tojson }},{{ nome|tojson }},{{ pergunta|tojson }},{{ recuperavel|tojson }})'
         title="Excluir">
   <i class="fa fa-trash{% if not compact %} me-1{% endif %}"></i>{% if not compact %}Excluir{% endif %}
 </button>
@@ -156,7 +156,7 @@
 
 
 {# ─── Badge de presença online ──────────────────────────────
-   is_online  : bool — verde (online) ou cinza (offline)
+   is_online  : bool · verde (online) ou cinza (offline)
    show_label : se True, mostra texto "Online" / "Offline" ao lado do dot
 #}
 {% macro online_badge(is_online, show_label=False) %}

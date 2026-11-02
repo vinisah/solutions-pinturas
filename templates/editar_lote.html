@@ -12,27 +12,47 @@
 
 <div class="form-card">
   <div style="display:flex;flex-wrap:wrap;gap:18px;margin-bottom:18px;font-size:13px;color:var(--gray-500)">
-    <div><strong>Responsável:</strong> {{ lote.responsavel_nome or '—' }}</div>
-    <div><strong>Destino:</strong> {{ lote.destino or '—' }}</div>
-    <div><strong>Data:</strong> {{ lote.data or '—' }}</div>
+    <div><strong>Responsável:</strong> {{ lote.responsavel_nome or 'Não informado' }}</div>
+    <div><strong>Destino:</strong> {{ lote.destino or 'Não informado' }}</div>
+    <div><strong>Data:</strong> {{ lote.data|data_br or 'Não informado' }}</div>
     <div><strong>Em campo:</strong> {{ lote.em_campo }}/{{ lote.total }}</div>
   </div>
 
   <form method="post" id="form-editar">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="operacao_token" value="{{ operacao_token }}">
+    <input type="hidden" name="versao" value="{{ request.form.get('versao', versao) }}">
+    {% if request.method == 'POST' %}
+    <p>Confira as mensagens antes de enviar novamente. Se o lote mudou, copie suas anotações e {% if can_route('editar_lote') %}<a href="{{ url_for('editar_lote', lote_id=lote.lote_id) }}">reabra os dados atuais</a>{% endif %}.</p>
+    {% endif %}
 
     <!-- ── ADICIONAR ─────────────────────────────────────────── -->
     <label class="form-label"><i class="fa fa-plus me-1"></i>Adicionar ferramenta ao lote</label>
     <div style="font-size:12px;color:var(--gray-400);margin-bottom:8px">
       Só ferramentas disponíveis. Elas vão para <strong>{{ lote.destino or 'o destino' }}</strong>, na mesma saída.
     </div>
-    <div id="add-rows"></div>
+    <div id="add-rows">
+      {% for selecionada in selecionadas %}
+      <div class="add-row" style="display:flex;gap:8px;margin-bottom:8px">
+        <select aria-label="Ferramenta a adicionar {{ loop.index }}" name="adicionar_ids" class="form-select js-searchable">
+          <option value="">Selecione a ferramenta</option>
+          {% for f in disponiveis %}
+          <option value="{{ f.id }}" {{ 'selected' if f.id|string == selecionada else '' }}>{{ f.label }} · {{ f.local }} ({{ f.status }})</option>
+          {% endfor %}
+          {% if selecionada and selecionada not in disponiveis|map(attribute='id')|map('string')|list %}
+          <option value="{{ selecionada }}" selected>Seleção não encontrada · escolha outra ferramenta</option>
+          {% endif %}
+        </select>
+        <button type="button" class="btn-ob-outline add-remove" title="Remover linha">&#10005;</button>
+      </div>
+      {% endfor %}
+    </div>
     <template id="add-row-tpl">
       <div class="add-row" style="display:flex;gap:8px;margin-bottom:8px">
-        <select name="adicionar_ids" class="form-select js-searchable" data-placeholder="Digite: lixadeira, 9, depósito...">
-          <option value="">— Selecione a ferramenta —</option>
+        <select aria-label="Ferramenta a adicionar" name="adicionar_ids" class="form-select js-searchable" data-placeholder="Digite: lixadeira, 9, depósito...">
+          <option value="">Selecione a ferramenta</option>
           {% for f in disponiveis %}
-          <option value="{{ f.id }}">{{ f.label }} — {{ f.local }}</option>
+          <option value="{{ f.id }}" {{ 'disabled' if f.status != 'Disponível' else '' }}>{{ f.label }} · {{ f.local }}</option>
           {% endfor %}
         </select>
         <button type="button" class="btn-ob-outline add-remove" title="Remover linha">&#10005;</button>
@@ -48,17 +68,22 @@
     <label class="form-label"><i class="fa fa-eraser me-1"></i>Corrigir (remover engano)</label>
     <div style="font-size:12px;color:var(--gray-400);margin-bottom:8px">
       Marque a ferramenta que <strong>entrou por engano</strong>. Ela volta para <em>Disponível</em> no
-      local de origem e a saída fica <strong>corrigida</strong> — sem virar uma devolução no histórico.
+      local de origem e a saída fica <strong>corrigida</strong> · sem virar uma devolução no histórico.
     </div>
     <div style="display:flex;flex-direction:column;gap:8px;border:1px solid var(--gray-200);border-radius:9px;padding:12px">
       {% for it in lote.itens %}
         {% if it.status == 'Ativa' %}
         <label style="display:flex;align-items:center;gap:10px;cursor:pointer">
-          <input type="checkbox" name="corrigir" value="{{ it.mov_id }}">
+          <input type="checkbox" name="corrigir" value="{{ it.mov_id }}" {{ 'checked' if it.mov_id|string in request.form.getlist('corrigir') else '' }}>
           <span style="font-weight:600">{{ it.ferramenta_desc }}</span>
-          <span style="font-size:11px;color:var(--gray-400);margin-left:auto">origem: {{ it.origem or '—' }}</span>
+          <span style="font-size:11px;color:var(--gray-400);margin-left:auto">origem: {{ it.origem or 'Não informado' }}</span>
         </label>
         {% endif %}
+      {% endfor %}
+      {% for selecionada in request.form.getlist('corrigir') %}
+      {% if selecionada not in lote.itens|selectattr('status', 'equalto', 'Ativa')|map(attribute='mov_id')|map('string')|list %}
+      <label><input type="checkbox" name="corrigir" value="{{ selecionada }}" checked> Seleção indisponível para correção · reabra e confira o lote.</label>
+      {% endif %}
       {% endfor %}
     </div>
     {% else %}
@@ -67,9 +92,14 @@
     </div>
     {% endif %}
 
+    <div class="mt-4">
+      <label for="justificativa" class="form-label">Justificativa da alteração *</label>
+      <textarea id="justificativa" name="justificativa" class="form-control" required maxlength="1000" rows="3">{{ request.form.get('justificativa', '') }}</textarea>
+      <p>A justificativa fica registrada no histórico. Descreva o engano ou a inclusão necessária.</p>
+    </div>
     <div class="d-flex gap-2 mt-4">
       <button type="submit" class="btn-ob"><i class="fa fa-check me-1"></i>Salvar alterações</button>
-      <a href="{{ url_for('movimentacoes') }}" class="btn-ob-outline">Cancelar</a>
+      {% if can_route('movimentacoes') %}<a href="{{ url_for('movimentacoes') }}" class="btn-ob-outline">Cancelar</a>{% endif %}
     </div>
   </form>
 </div>

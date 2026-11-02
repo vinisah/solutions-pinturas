@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% block title %}Conferir exclusão do diário{% endblock %}
+{% block topbar_title %}Conferir diário{% endblock %}
+{% block content %}
+<div class="ph"><div class="ph-body"><h1>Enviar diário à lixeira</h1><p>Confira a obra, a data e o conteúdo antes de confirmar.</p></div></div>
+<div class="form-card">
+  <p><strong>{{ d.numero }}</strong> · {{ d.data|data_br }} · {{ d.status }}</p>
+  <p style="overflow-wrap:anywhere">Obra: <strong>{{ d.obra_nome }}</strong>{% if d.setor_nome %} · Setor: {{ d.setor_nome }}{% endif %}</p>
+  <p>Serviços: {{ d.servicos|length }} · Efetivo: {{ d.efetivo|length }} · Materiais: {{ d.materiais|length }} · Pendências: {{ d.pendencias|length }} · Fotos: {{ d.fotos|length }}</p>
+  <p style="margin:16px 0">O diário e seus registros serão guardados na lixeira. As fotos serão preservadas. Um administrador poderá restaurá-lo, desde que os vínculos originais estejam disponíveis e não haja conflito de identificação.</p>
+  {% if d.status == 'Aprovado' %}
+  <p>Diário aprovado não pode ser excluído.</p>
+  {% else %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="operacao_token" value="{{ operacao_token }}">
+    <input type="hidden" name="versao" value="{{ versao }}">
+    <div class="d-flex flex-wrap gap-2">
+      <button type="submit" class="btn-ob">Confirmar envio à lixeira</button>
+      <a href="{{ request.path }}" class="btn-ob-outline">Reabrir dados atuais</a>
+    </div>
+  </form>
+  {% endif %}
+  {% if can_route('diario_detalhe') %}<a href="{{ url_for('diario_detalhe',id_=d.id) }}" class="btn-ob-outline" style="margin-top:12px">Voltar ao diário</a>{% endif %}
+</div>
+{% endblock %}

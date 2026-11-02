@@ -10,10 +10,12 @@
   • USUÁRIOS / AUTH / SESSÕES / ACCESS LOG · USUÁRIOS PENDENTES
   • MANUTENÇÕES · ESTOQUE MOVIMENTOS · ANÁLISE/DASHBOARD · BUSCA · PEDIDOS · SEED
 
-Nota de arquitetura: arquivo monolítico por opção consciente — a divisão física em
-pacote foi avaliada e adiada (acoplamento entre domínios + padrão `db.DB_PATH=` dos
-testes exigiriam reescrever centenas de chamadas internas; risco alto, ganho só interno).
+Nota de arquitetura: a aplicação é um monólito modular. Este arquivo mantém a
+interface de persistência e delega regras transacionais aos módulos em services/
+(estoque, pedidos, kits, manutenção e componentes). A extração dos demais domínios
+continua acompanhando a revisão de seus fluxos.
 """
+from brasil import agora_br, hoje_br
 import sqlite3, os, datetime, hashlib, secrets, hmac, json as _json, math
 import re as _re, unicodedata as _ud, difflib as _difflib
 from exceptions import (
@@ -21,10 +23,14 @@ from exceptions import (
     FerramentaNotFoundError,
 )
 
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data.db')
+from runtime_config import DATABASE_PATH
+from brasil import numero_seguro
+from validacao import normalizar_datas
+
+DB_PATH = str(DATABASE_PATH)
 
 # ── Constantes de negócio ──────────────────────────────────────────
-FERRAMENTA_STATUS_VALIDOS    = {"Disponível", "Em Uso", "Manutenção"}
+FERRAMENTA_STATUS_VALIDOS    = {"Disponível", "Em Uso", "Manutenção", "Para peças"}
 HASH_ALGORITHM               = "sha256"
 HASH_ITERATIONS              = 600_000
 LOGIN_FAILURE_WINDOW_MINUTES = 30
@@ -55,6 +61,7 @@ def get_conn():
     # WAL: leituras não bloqueiam escritas (e vice-versa) — melhor concorrência.
     conn.execute("PRAGMA journal_mode = WAL")
     conn.create_function("unaccent", 1, _unaccent, deterministic=True)
+    conn.create_function("hoje_br", 0, lambda: hoje_br().isoformat())
     return conn
 
 def rows_to_dict(rows):
@@ -72,6 +79,7 @@ def insert_row(conn, table, fields, d):
     INSERT generico. fields = list de tuplas (coluna, chave_dict, default_ou_callable).
     Ex: [("nome","nome",None), ("status","status","Ativo"), ("valor","valor", lambda x:_safe_float(x.get("valor")))]
     """
+    d = normalizar_datas(table, d)
     cols = [f[0] for f in fields]
     vals = [_val(d, f[1], f[2]) for f in fields]
     placeholders = ",".join(["?"] * len(cols))
@@ -80,6 +88,7 @@ def insert_row(conn, table, fields, d):
 
 def update_row(conn, table, fields, id_, d):
     """UPDATE generico. Mesma assinatura de insert_row + id_."""
+    d = normalizar_datas(table, d)
     cols = [f[0] for f in fields]
     vals = [_val(d, f[1], f[2]) for f in fields]
     setter = ",".join(f"{c}=?" for c in cols)
@@ -544,6 +553,7 @@ def _ensure_columns(conn):
     _add_column_if_missing(conn, "obras", "equipe_id", "INTEGER")
     # Permissão do módulo Diário (conta aprovada nasce sem permissão — admin concede).
     _add_column_if_missing(conn, "usuarios", "perm_diario", "INTEGER DEFAULT 0")
+    _add_column_if_missing(conn, "usuarios", "permissoes_json", "TEXT")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_diarios_obra ON diarios(obra_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_diarios_data ON diarios(data)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_diarios_status ON diarios(status)")
@@ -555,6 +565,38 @@ def _ensure_columns(conn):
     conn.commit()
     # Índice da busca global. Por último: os triggers dependem de todas as
     # tabelas acima já existirem (diarios inclusive).
+    from services.diarios import ensure_schema as ensure_diarios_schema
+    ensure_diarios_schema(conn, _add_column_if_missing)
+    from services.setores import ensure_schema as ensure_setores_schema
+    ensure_setores_schema(conn, _add_column_if_missing)
+    from services.funcionarios import ensure_schema as ensure_funcionarios_schema
+    ensure_funcionarios_schema(conn, _add_column_if_missing)
+    from services.equipes import ensure_schema as ensure_equipes_schema
+    ensure_equipes_schema(conn, _add_column_if_missing)
+    from services.clientes import ensure_schema as ensure_clientes_schema
+    ensure_clientes_schema(conn, _add_column_if_missing)
+    from services.obras import ensure_schema as ensure_obras_schema
+    ensure_obras_schema(conn, _add_column_if_missing)
+    from services.movimentacoes import ensure_schema as ensure_movimentacoes_schema
+    ensure_movimentacoes_schema(conn, _add_column_if_missing)
+    from services.ferramentas import ensure_schema as ensure_ferramentas_schema
+    ensure_ferramentas_schema(conn, _add_column_if_missing)
+    from services.familias_ferramentas import ensure_schema as ensure_familias_schema
+    ensure_familias_schema(conn, _add_column_if_missing)
+    from services.categorias_ferramentas import ensure_schema as ensure_categorias_schema
+    ensure_categorias_schema(conn)
+    from services.ferramentas_pecas import ensure_schema as ensure_pecas_schema
+    ensure_pecas_schema(conn, _add_column_if_missing)
+    from services.componentes import ensure_schema as ensure_componentes_schema
+    ensure_componentes_schema(conn, _add_column_if_missing)
+    from services.estoque import ensure_schema
+    ensure_schema(conn, _add_column_if_missing)
+    from services.epi import ensure_schema as ensure_epi_schema
+    ensure_epi_schema(conn, _add_column_if_missing)
+    from services.pedidos import ensure_schema as ensure_pedidos_schema
+    from services.kits import ensure_schema as ensure_kits_schema
+    ensure_kits_schema(conn, _add_column_if_missing)
+    ensure_pedidos_schema(conn, _add_column_if_missing)
     _ensure_busca_index(conn)
 
 def _add_column_if_missing(conn, table, column, ddl):
@@ -673,7 +715,7 @@ def get_funcionario_retido(conn, id_):
     """Funcionário operacional ou desligado ainda dentro da retenção de 5 anos."""
     return dict(conn.execute(
         "SELECT * FROM funcionarios WHERE id=? AND "
-        "(excluido_em IS NULL OR (reter_ate IS NOT NULL AND date(reter_ate)>=date('now')))",
+        "(excluido_em IS NULL OR (reter_ate IS NOT NULL AND date(reter_ate)>=hoje_br()))",
         (id_,)
     ).fetchone() or {})
 _FUNCIONARIO_FIELDS = [
@@ -685,20 +727,19 @@ _FUNCIONARIO_FIELDS = [
     ("data_admissao", "data_admissao", ""),
     ("observacoes",   "observacoes",   ""),
 ]
-def insert_funcionario(conn, d):
-    d = dict(d)
-    d["nome"] = (d.get("nome") or "").strip()
-    if not d["nome"]:
-        raise CampoObrigatorioError("nome")
-    insert_row(conn, "funcionarios", _FUNCIONARIO_FIELDS, d)
+def insert_funcionario(conn, d, *, chave=None, quem=''):
+    from services.funcionarios import criar
+    return criar(conn,d,chave=chave,quem=quem)
 
-def update_funcionario(conn, id_, d):
-    d = dict(d)
-    d["nome"] = (d.get("nome") or "").strip()
-    if not d["nome"]:
-        raise CampoObrigatorioError("nome")
-    update_row(conn, "funcionarios", _FUNCIONARIO_FIELDS, id_, d)
-def delete_funcionario(conn, id_, quem=""):
+def update_funcionario(conn, id_, d, *, versao=None, quem=''):
+    from services.funcionarios import editar
+    return editar(conn,id_,d,versao=versao,quem=quem)
+def delete_funcionario(conn, id_, quem="", *, versao=None, chave=None):
+    from services.funcionarios import excluir
+    return excluir(conn,id_,quem,versao=versao,chave=chave)
+
+
+def _delete_funcionario(conn, id_, quem=""):
     """Remove da operação e preserva por 5 anos quando há entrega pessoal.
 
     Sem entrega de EPI/Uniforme, a exclusão continua física. Com entrega, o registro
@@ -718,22 +759,12 @@ def delete_funcionario(conn, id_, quem=""):
         snap = _snapshot(conn, "funcionarios", "id=?", (id_,))
         if snap:
             arquivar(conn, "funcionario", id_, snap["pai"].get("nome", ""), snap, quem)
-    # Limpa responsavel_id em ferramentas (ghost ref que ficaria)
-    conn.execute(
-        "UPDATE ferramentas SET responsavel_id=NULL, responsavel_nome='' "
-        "WHERE responsavel_id=?", (id_,)
-    )
-    # Limpa funcionario_id órfão em pedidos (sem FK no schema)
-    conn.execute("UPDATE pedidos SET funcionario_id=NULL WHERE funcionario_id=?", (id_,))
-    conn.execute("UPDATE usuarios SET funcionario_id=NULL WHERE funcionario_id=?", (id_,))
-    # Limpa vínculos de equipe (Diário de Obras) — sem FK no schema: remove das
-    # equipes e zera encarregado, senão a contagem de membros diverge da lista.
-    conn.execute("DELETE FROM equipe_membros WHERE funcionario_id=?", (id_,))
-    conn.execute("UPDATE equipes SET encarregado_id=NULL WHERE encarregado_id=?", (id_,))
+    # O serviço já conferiu os vínculos sob a mesma reserva de escrita.
+    # Não limpar responsabilidades nem composição de equipes implicitamente.
     if tem_entrega:
         conn.execute(
             "UPDATE funcionarios SET status='Desligado', excluido_em=?, "
-            "reter_ate=date('now','+5 years') WHERE id=?",
+            "reter_ate=date(hoje_br(),'+5 years') WHERE id=?",
             (_now(), id_)
         )
         # O trigger de UPDATE reindexa a linha; removemos em seguida para que o
@@ -746,7 +777,6 @@ def delete_funcionario(conn, id_, quem=""):
             )
     else:
         conn.execute("DELETE FROM funcionarios WHERE id=?", (id_,))
-    conn.commit()
 
 # ── OBRAS ─────────────────────────────────────────────────────
 def get_obras(conn, filtro_status=""):
@@ -756,33 +786,14 @@ def get_obras(conn, filtro_status=""):
     return rows_to_dict(conn.execute(q + " ORDER BY data_inicio DESC", p).fetchall())
 
 def get_obra(conn, id_): return dict(conn.execute("SELECT * FROM obras WHERE id=?", (id_,)).fetchone() or {})
-_OBRA_FIELDS = [
-    ("nome",        "nome",        None),
-    ("cliente",     "cliente",     ""),
-    ("endereco",    "endereco",    ""),
-    ("status",      "status",      "Orçamento"),
-    ("data_inicio", "data_inicio", ""),
-    ("data_fim",    "data_fim",    ""),
-    ("valor",       "valor",       lambda d: _safe_float(d.get("valor"))),
-    ("equipe",      "equipe",      ""),
-    ("observacoes", "observacoes", ""),
-    # Vínculo opcional a cadastros reais (Diário de Obras); texto acima é snapshot.
-    ("cliente_id",  "cliente_id",  lambda d: int(d["cliente_id"]) if d.get("cliente_id") else None),
-    ("equipe_id",   "equipe_id",   lambda d: int(d["equipe_id"]) if d.get("equipe_id") else None),
-]
-def insert_obra(conn, d):
-    d = dict(d)
-    d["nome"] = (d.get("nome") or "").strip()
-    if not d["nome"]:
-        raise CampoObrigatorioError("nome")
-    insert_row(conn, "obras", _OBRA_FIELDS, d)
+def insert_obra(conn, d, *, chave=None, quem=''):
+    from services.obras import criar
+    return criar(conn, d, chave=chave, quem=quem)
 
-def update_obra(conn, id_, d):
-    d = dict(d)
-    d["nome"] = (d.get("nome") or "").strip()
-    if not d["nome"]:
-        raise CampoObrigatorioError("nome")
-    update_row(conn, "obras", _OBRA_FIELDS, id_, d)
+
+def update_obra(conn, id_, d, *, versao=None, quem=''):
+    from services.obras import editar
+    return editar(conn, id_, d, versao=versao, quem=quem)
 
 # ── FERRAMENTAS ───────────────────────────────────────────────
 def get_ferramentas(conn, filtro="", status="", limit=None):
@@ -822,75 +833,28 @@ def _resolve_responsavel(conn, raw_id):
     row = conn.execute("SELECT nome FROM funcionarios WHERE id=?", (rid,)).fetchone()
     return rid, (row["nome"] if row else "")
 
-_VALID_FERRAMENTA_STATUS = FERRAMENTA_STATUS_VALIDOS
+def insert_ferramenta(conn, d, chave=None):
+    from services.ferramentas import criar
+    return criar(conn, d, chave=chave)
 
-def insert_ferramenta(conn, d):
-    """Insere ferramenta. Valida tipo contra categorias cadastradas (fail-fast):
-    impede que um POST adulterado crie tipo arbitrario fora do dropdown da UI."""
-    tipo = (d.get("tipo") or "").strip()
-    if not tipo:
-        raise CampoObrigatorioError("tipo")
-    categorias = set(get_categorias_ferramenta(conn))
-    if tipo not in categorias:
-        raise ValidationError(f"Tipo '{tipo}' não está cadastrado em categorias.")
-    status = d.get("status", "Disponível")
-    if status not in _VALID_FERRAMENTA_STATUS:
-        status = "Disponível"
-    num  = next_numero_tipo(conn, tipo)
-    resp_id, resp_nome = _resolve_responsavel(conn, d.get("responsavel_id"))
-    conn.execute(
-        "INSERT INTO ferramentas (tipo,numero_tipo,status,local,responsavel_id,responsavel_nome,marca,observacoes,data_cadastro)"
-        " VALUES (?,?,?,?,?,?,?,?,?)",
-        (tipo, num, status, d.get("local","Depósito"),
-         resp_id, resp_nome, (d.get("marca","") or "").strip(),
-         d.get("observacoes",""), datetime.date.today().isoformat())
-    )
-    conn.commit()
 
-def update_ferramenta(conn, id_, d):
-    """Atualiza ferramenta. Invariante: status='Disponível' implica sem responsavel
-    e local='Depósito' (consistencia logica: ferramenta livre nao tem dono).
-    Valida status contra whitelist (defesa contra mass assignment)."""
-    status = d.get("status", "Disponível")
-    if status not in _VALID_FERRAMENTA_STATUS:
-        status = "Disponível"
-    if status == "Disponível":
-        # Libera responsavel e volta pro deposito automaticamente
-        resp_id, resp_nome = None, ""
-        local = d.get("local") or "Depósito"
-    else:
-        resp_id, resp_nome = _resolve_responsavel(conn, d.get("responsavel_id"))
-        local = d.get("local", "Depósito")
-    conn.execute(
-        "UPDATE ferramentas SET status=?,local=?,responsavel_id=?,responsavel_nome=?,marca=?,observacoes=? WHERE id=?",
-        (status, local, resp_id, resp_nome,
-         (d.get("marca","") or "").strip(),
-         d.get("observacoes",""), id_)
-    )
-    conn.commit()
+def update_ferramenta(conn, id_, d, versao=None):
+    from services.ferramentas import editar
+    return editar(conn, id_, d, versao=versao)
 
 # ── COMPONENTES ───────────────────────────────────────────────
 def get_componentes(conn, ferramenta_id):
     return rows_to_dict(conn.execute("SELECT * FROM componentes WHERE ferramenta_id=? ORDER BY id", (ferramenta_id,)).fetchall())
 
 def get_componente(conn, id_): return dict(conn.execute("SELECT * FROM componentes WHERE id=?", (id_,)).fetchone() or {})
-_COMPONENTE_INSERT_FIELDS = [
-    ("ferramenta_id", "ferramenta_id", None),
-    ("nome",          "nome",          None),
-    ("status",        "status",        "OK"),
-    ("quantidade",    "quantidade",    lambda d: int(d.get("quantidade", 1) or 1)),
-    ("observacoes",   "observacoes",   ""),
-]
-_COMPONENTE_UPDATE_FIELDS = _COMPONENTE_INSERT_FIELDS[1:]  # sem ferramenta_id no UPDATE
+def insert_componente(conn, ferramenta_id, d, chave=None):
+    from services.componentes import criar
+    return criar(conn, ferramenta_id, d, chave=chave)
 
-def insert_componente(conn, ferramenta_id, d):
-    if not conn.execute("SELECT id FROM ferramentas WHERE id=?", (ferramenta_id,)).fetchone():
-        raise FerramentaNotFoundError(ferramenta_id)
-    if not (d.get("nome") or "").strip():
-        raise CampoObrigatorioError("nome")
-    insert_row(conn, "componentes", _COMPONENTE_INSERT_FIELDS, {**d, "ferramenta_id": ferramenta_id})
-def update_componente(conn, id_, d):
-    update_row(conn, "componentes", _COMPONENTE_UPDATE_FIELDS, id_, d)
+
+def update_componente(conn, id_, d, versao=None):
+    from services.componentes import editar
+    return editar(conn, id_, d, versao=versao)
 
 # ── ESTOQUE ───────────────────────────────────────────────────
 TIPOS_ESTOQUE = ("Estoque", "EPI", "Uniforme")
@@ -945,6 +909,10 @@ _ESTOQUE_FIELDS = [
     ("ca",          "ca",          lambda d: (d.get("ca") or "").strip()),    # EPI: nº do CA
     ("tipo_item",   "tipo_item",   "Estoque"),
     ("tamanho",     "tamanho",     lambda d: (d.get("tamanho") or "").strip()),
+    ("epi_grupo",   "epi_grupo",   ""),
+    ("marca", "marca", ""), ("modelo", "modelo", ""),
+    ("codigo_interno", "codigo_interno", ""), ("codigo_barras", "codigo_barras", ""),
+    ("localizacao", "localizacao", ""), ("especificacoes", "especificacoes", ""),
 ]
 
 def _prepara_item_estoque(d):
@@ -967,11 +935,13 @@ def _prepara_item_estoque(d):
     d["epi"] = 1 if tipo == "EPI" else 0
     d["ca"] = (d.get("ca") or "").strip()
     d["tamanho"] = (d.get("tamanho") or "").strip()
+    d['epi_grupo'] = (d.get('epi_grupo') or '').strip()
+    if len(d['epi_grupo']) > 80 or len(d['tamanho']) > 40:
+        raise ValidationError('Categoria de EPI: até 80 caracteres. Tamanho: até 40 caracteres.')
     if tipo == "EPI":
         d["categoria"] = "EPI"
         if not d["ca"]:
             raise ValidationError("Informe o CA do EPI antes de cadastrá-lo.")
-        d["tamanho"] = ""
     elif tipo == "Uniforme":
         d["categoria"] = "Uniformes"
         d["ca"] = ""
@@ -980,15 +950,21 @@ def _prepara_item_estoque(d):
     else:
         d["ca"] = ""
         d["tamanho"] = ""
+    if tipo != 'EPI':
+        d['epi_grupo'] = ''
     return d
 
-def insert_estoque(conn, d):
-    d = _prepara_item_estoque(d)
-    insert_row(conn, "estoque", _ESTOQUE_FIELDS, d)
+def insert_estoque(conn, d, usuario="Sistema", chave=None, *, foto=None, pasta_fotos=None):
+    from services.estoque import criar
+    return criar(conn, d, usuario=usuario, chave=chave, foto=foto, pasta_fotos=pasta_fotos)
 
-def update_estoque(conn, id_, d):
-    d = _prepara_item_estoque(d)
-    update_row(conn, "estoque", _ESTOQUE_FIELDS, id_, d)
+
+def update_estoque(conn, id_, d, usuario="Sistema", versao=None, chave=None, *,
+                   foto=None, remover_foto=False, pasta_fotos=None):
+    from services.estoque import editar
+    return editar(conn, id_, d, usuario=usuario, versao=versao, chave=chave,
+                  foto=foto, remover_foto=remover_foto, pasta_fotos=pasta_fotos)
+
 
 # ── MOVIMENTAÇÕES ─────────────────────────────────────────────
 def get_movimentacoes(conn, status=""):
@@ -998,8 +974,15 @@ def get_movimentacoes(conn, status=""):
     return rows_to_dict(conn.execute(q + " ORDER BY id DESC", p).fetchall())
 
 def insert_movimentacao(conn, d, commit=True):
+    from services.transacoes import transacao
+    with transacao(conn, commit=commit):
+        return _insert_movimentacao(conn, d)
+
+
+def _insert_movimentacao(conn, d):
     """Registra saída de 1 ferramenta. commit=False permite agrupar N numa
     única transação (saída em lote atômica)."""
+    d = normalizar_datas("movimentacoes", d)
     raw_fid = d.get("ferramenta_id")
     f_status = f_tipo = f_num = None
     if raw_fid:
@@ -1026,55 +1009,34 @@ def insert_movimentacao(conn, d, commit=True):
     resp_nome = resp_nome or d.get("responsavel_nome", "")
     # UPDATE ferramenta + INSERT movimento são atômicos: falha no meio
     # não pode deixar ferramenta marcada Em Uso sem movimento registrado.
-    try:
-        f_desc = ""
-        if f_id:
-            f_desc = f"{f_tipo} {f_num}"          # reusa a leitura única acima
-            conn.execute(
-                "UPDATE ferramentas SET local=?, status='Em Uso', responsavel_id=?, responsavel_nome=? WHERE id=?",
-                (d.get("destino",""), resp_id, resp_nome, f_id)
-            )
-        cur = conn.execute(
-            "INSERT INTO movimentacoes (ferramenta_id,ferramenta_desc,origem,destino,responsavel_id,responsavel_nome,data,data_retorno,motivo,status,lote_id)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (f_id, f_desc, d.get("origem",""), d.get("destino",""), resp_id, resp_nome,
-             d.get("data",""), d.get("data_retorno",""), d.get("motivo",""), "Ativa",
-             d.get("lote_id") or None)
+    f_desc = ""
+    if f_id:
+        f_desc = f"{f_tipo} {f_num}"          # reusa a leitura única acima
+        reserva = conn.execute(
+            "UPDATE ferramentas SET local=?, status='Em Uso', responsavel_id=?, responsavel_nome=? "
+            "WHERE id=? AND (status IN ('Disponível','') OR status IS NULL) "
+            "AND NOT EXISTS (SELECT 1 FROM movimentacoes WHERE ferramenta_id=ferramentas.id AND status='Ativa')",
+            (d.get("destino",""), resp_id, resp_nome, f_id)
         )
-        if commit:
-            conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
+        if reserva.rowcount != 1:
+            raise ValidationError("Ferramenta já retirada ou indisponível. Atualize a página.")
+    cur = conn.execute(
+        "INSERT INTO movimentacoes (ferramenta_id,ferramenta_desc,origem,destino,responsavel_id,responsavel_nome,data,data_retorno,motivo,status,lote_id)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (f_id, f_desc, d.get("origem",""), d.get("destino",""), resp_id, resp_nome,
+         d.get("data",""), d.get("data_retorno",""), d.get("motivo",""), "Ativa",
+         d.get("lote_id") or None)
+    )
     return cur.lastrowid
 
 def _aplicar_conclusao(conn, id_):
-    """Conclui 1 movimentação SEM commit (ferramenta→Disponível, mov→Concluída).
-    Usado isolado (concluir_movimentacao) ou em lote (devolver_lote, 1 transação)."""
-    mov = conn.execute("SELECT * FROM movimentacoes WHERE id=?", (id_,)).fetchone()
-    # Só uma saída atualmente ativa pode devolver a ferramenta. Sem esta trava,
-    # reenviar um POST antigo depois de uma nova retirada liberava a ferramenta
-    # no depósito enquanto a movimentação mais recente continuava ativa.
-    if not mov or mov["status"] != "Ativa":
-        return False
-    if mov and mov["ferramenta_id"]:
-        # Não sobrescreve 'Manutenção': se a ferramenta foi p/ manutenção,
-        # a devolução encerra a movimentação mas preserva o status real.
-        f = conn.execute("SELECT status FROM ferramentas WHERE id=?", (mov["ferramenta_id"],)).fetchone()
-        if not (f and f["status"] == "Manutenção"):
-            conn.execute("UPDATE ferramentas SET local=?, status='Disponível', responsavel_id=NULL, responsavel_nome='' WHERE id=?",
-                (mov["origem"], mov["ferramenta_id"]))
-    conn.execute("UPDATE movimentacoes SET status='Concluída', nao_devolvida=0 WHERE id=?", (id_,))
-    return True
+    from services.movimentacoes import concluir
+    return concluir(conn, id_, commit=False)
 
-def concluir_movimentacao(conn, id_):
-    try:
-        alterada = _aplicar_conclusao(conn, id_)
-        conn.commit()
-        return alterada
-    except Exception:
-        conn.rollback()
-        raise
+
+def concluir_movimentacao(conn, id_, quem=""):
+    from services.movimentacoes import concluir
+    return concluir(conn, id_, quem=quem)
 
 # ── SAÍDA EM LOTE (agrupamento por lote_id) ───────────────────────
 def _lote_key(m):
@@ -1086,6 +1048,10 @@ def _montar_lotes(rows, status=None):
     compartilhado por get_lotes (listagem) e get_lote (1 lote)."""
     lotes = {}
     ordem = []
+    identificadores = {}
+    for m in rows:
+        chave = _lote_key(m)
+        identificadores[chave] = min(identificadores.get(chave, m['id']), m['id'])
     for m in rows:
         # Saída corrigida (engano) SOME do lote: não conta no total/em-campo, não
         # aparece na lista/devolver/editar. Um lote 100% corrigido nem é criado
@@ -1111,10 +1077,13 @@ def _montar_lotes(rows, status=None):
         lotes[k]["itens"].append({
             "mov_id": m["id"],
             "ferramenta_id": m.get("ferramenta_id"),
-            "ferramenta_desc": m.get("ferramenta_desc") or "—",
+            "ferramenta_desc": m.get("ferramenta_desc") or "Não informado",
             "origem": m.get("origem") or "",
-            "status": m.get("status") or "Ativa",
+            "status": m.get("status") if m.get("status") in ('Ativa', 'Concluída') else 'A conferir',
+            "status_original": m.get("status"),
             "nao_devolvida": bool(m.get("nao_devolvida")),
+            "devolvido_em": m.get("devolvido_em"),
+            "devolvido_por": m.get("devolvido_por"),
         })
     result = []
     for k in ordem:
@@ -1122,11 +1091,15 @@ def _montar_lotes(rows, status=None):
         em_campo = [i for i in lt["itens"] if i["status"] == "Ativa"]
         lt["total"] = len(lt["itens"])
         lt["em_campo"] = len(em_campo)
-        lt["devolvidos"] = lt["total"] - lt["em_campo"]
+        lt["devolvidos"] = sum(i['status'] == 'Concluída' for i in lt['itens'])
+        lt['a_conferir'] = sum(i['status'] == 'A conferir' for i in lt['itens'])
         lt["pendencias"] = sum(1 for i in lt["itens"] if i["nao_devolvida"])
-        lt["status"] = "Ativa" if em_campo else "Concluída"
+        lt["status"] = "Ativa" if em_campo else ('A conferir' if lt['a_conferir'] else 'Concluída')
         lt["primeiro_id"] = lt["mov_ids"][0]
-        if status and lt["status"] != status:
+        lt['id_exibicao'] = identificadores[k]
+        if status == 'A conferir' and not lt['a_conferir']:
+            continue
+        if status and status != 'A conferir' and lt["status"] != status:
             continue
         result.append(lt)
     return result
@@ -1135,12 +1108,13 @@ def get_lotes(conn, status=None, limit=500):
     """Agrupa movimentações por lote → 1 entrada por saída.
 
     status: 'Ativa' (lote com ≥1 item em campo) ou 'Concluída' (tudo devolvido).
-    limit: nº máx. de linhas lidas (recentes primeiro) — evita carregar a tabela
-    inteira em memória. Lotes recentes vêm completos; o cap só corta histórico antigo.
+    limit: nº máx. de linhas lidas (recentes primeiro); None lê todos os registros
+    para não omitir movimentações ativas antigas nem cortar lotes pela metade.
     Cada lote traz a lista de itens (cada um com seu status individual).
     """
     rows = rows_to_dict(conn.execute(
-        "SELECT * FROM movimentacoes ORDER BY id DESC LIMIT ?", (limit,)
+        "SELECT * FROM movimentacoes ORDER BY id DESC LIMIT ?",
+        (-1 if limit is None else limit,)
     ).fetchall())
     return _montar_lotes(rows, status)
 
@@ -1166,52 +1140,18 @@ def get_lote(conn, lote_id):
     lotes = _montar_lotes(rows)
     return lotes[0] if lotes else {}
 
-def devolver_lote(conn, lote_id, mov_ids_devolver, quem=""):
-    """Conclui (devolve) as movimentações cujo id está em mov_ids_devolver,
-    pertencentes ao lote. As demais ficam 'Ativa' (pendentes). Retorna
-    (devolvidas, restantes_em_campo)."""
-    lt = get_lote(conn, lote_id)
-    if not lt:
-        return 0, 0
-    ids_do_lote = {i["mov_id"] for i in lt["itens"] if i["status"] == "Ativa"}
-    alvo = [i for i in mov_ids_devolver if i in ids_do_lote]
-    # Transação única: ou todas as marcadas voltam, ou nenhuma (atomicidade do lote)
-    try:
-        for mid in alvo:
-            _aplicar_conclusao(conn, mid)
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    restantes = len(ids_do_lote) - len(alvo)
-    return len(alvo), restantes
+def devolver_lote(conn, lote_id, mov_ids_devolver, quem="", *, versao=None, chave=None, funcionario_permitido=None):
+    from services.movimentacoes import devolver_lote as devolver
+    return devolver(conn, lote_id, mov_ids_devolver, quem=quem, versao=versao, chave=chave, funcionario_permitido=funcionario_permitido)
 
-def _aplicar_correcao(conn, id_):
-    """Corrige (remove) 1 movimentação SEM commit. Diferente de devolver: NÃO é
-    um ciclo de uso concluído — é conserto de engano (pegou por engano na saída).
-    A ferramenta volta pra origem/Disponível e a movimentação fica 'Corrigida'
-    (não 'Concluída'), pra não virar um ida-e-volta fantasma no histórico.
-    Só age em saída ainda ativa. Retorna True se corrigiu."""
-    mov = conn.execute("SELECT * FROM movimentacoes WHERE id=?", (id_,)).fetchone()
-    if not mov or mov["status"] != "Ativa":
-        return False
-    if mov["ferramenta_id"]:
-        # Preserva 'Manutenção' (mesma regra da devolução): não força Disponível.
-        f = conn.execute("SELECT status FROM ferramentas WHERE id=?", (mov["ferramenta_id"],)).fetchone()
-        if not (f and f["status"] == "Manutenção"):
-            conn.execute(
-                "UPDATE ferramentas SET local=?, status='Disponível', responsavel_id=NULL,"
-                " responsavel_nome='' WHERE id=?", (mov["origem"], mov["ferramenta_id"]))
-    conn.execute("UPDATE movimentacoes SET status='Corrigida', nao_devolvida=0 WHERE id=?", (id_,))
-    return True
 
 def _sincronizar_documento_lote(conn, lote_id, documento_id):
     """Mantém o comprovante igual ao lote após inclusão/correção de itens.
 
     Movimentações concluídas permanecem no documento porque realmente saíram;
-    apenas as marcadas como Corrigida são removidas. Se todo o lote foi
-    corrigido, o comprovante deixa de existir para não documentar uma saída que
-    foi anulada integralmente.
+    apenas as marcadas como Corrigida são removidas da versão vigente.
+    Se todo o lote foi corrigido, mantém o documento identificado como anulado.
+    O serviço preserva as versões antes e depois desta atualização.
     """
     if not documento_id:
         return
@@ -1222,16 +1162,16 @@ def _sincronizar_documento_lote(conn, lote_id, documento_id):
             movs = []
         else:
             movs = conn.execute(
-                "SELECT * FROM movimentacoes WHERE id=? AND status!='Corrigida'",
+                "SELECT * FROM movimentacoes WHERE id=? AND (status IS NULL OR status!='Corrigida')",
                 (mov_id,),
             ).fetchall()
     else:
         movs = conn.execute(
-            "SELECT * FROM movimentacoes WHERE lote_id=? AND status!='Corrigida' ORDER BY id",
+            "SELECT * FROM movimentacoes WHERE lote_id=? AND (status IS NULL OR status!='Corrigida') ORDER BY id",
             (lote_id,),
         ).fetchall()
     if not movs:
-        conn.execute("DELETE FROM documentos_retirada WHERE id=?", (documento_id,))
+        conn.execute("UPDATE documentos_retirada SET situacao='Anulado' WHERE id=?", (documento_id,))
         return
     itens = [{"ferramenta_id": m["ferramenta_id"],
               "label": m["ferramenta_desc"] or "",
@@ -1241,7 +1181,7 @@ def _sincronizar_documento_lote(conn, lote_id, documento_id):
     conn.execute(
         "UPDATE documentos_retirada SET movimentacao_id=?, ferramenta_label=?, origem=?,"
         " destino=?, responsavel=?, data=?, data_retorno_prev=?, motivo=?,"
-        " itens_json=?, mov_ids_json=? WHERE id=?",
+        " itens_json=?, mov_ids_json=?, situacao='Vigente' WHERE id=?",
         (mov0["id"], labels, mov0["origem"] or "", mov0["destino"] or "",
          mov0["responsavel_nome"] or "", mov0["data"] or "",
          mov0["data_retorno"] or "", mov0["motivo"] or "",
@@ -1249,63 +1189,10 @@ def _sincronizar_documento_lote(conn, lote_id, documento_id):
          _json.dumps([m["id"] for m in movs]), documento_id),
     )
 
-def editar_lote(conn, lote_id, adicionar=None, corrigir=None, quem=""):
-    """Edita um lote AINDA ATIVO, em transação única:
-      • adicionar: ferramenta_ids esquecidos → viram saída no mesmo lote (herdam
-        destino/responsável/data do lote; precisam estar Disponíveis).
-      • corrigir:  mov_ids que entraram por engano → viram 'Corrigida' (ferramenta
-        volta pra origem). Só itens ainda 'Ativa' do lote.
-    Retorna (adicionadas, corrigidas). Levanta ValidationError se lote inválido ou
-    ferramenta a adicionar indisponível (rollback total)."""
-    lt = get_lote(conn, lote_id)
-    if not lt or lt.get("status") != "Ativa":
-        raise ValidationError("Lote não encontrado ou já concluído.")
-    # Captura o comprovante antes das correções: se o primeiro item for removido,
-    # ele deixará de ser localizável pelo lote depois da alteração.
-    documento_id = None
-    for item in lt.get("itens", []):
-        doc = get_documento_retirada(conn, item["mov_id"])
-        if doc:
-            documento_id = doc["id"]
-            break
-    adicionar = list(dict.fromkeys(adicionar or []))
-    corrigir  = corrigir or []
-    # Movimentação avulsa antiga (chave sintética 'single-N', sem lote_id real):
-    # gravar 'single-N' como lote_id numa nova saída a deixaria órfã (get_lote não
-    # a encontra). Corrigir ainda funciona; adicionar, não.
-    if adicionar and isinstance(lote_id, str) and lote_id.startswith("single-"):
-        raise ValidationError("Não dá para incluir ferramenta numa movimentação avulsa "
-                              "antiga — registre uma nova movimentação.")
-    ativos = {i["mov_id"] for i in lt["itens"] if i["status"] == "Ativa"}
-    # Novas saídas herdam os dados do lote (destino, responsável, data).
-    base = {
-        "destino":          lt.get("destino", ""),
-        "responsavel_id":   lt.get("responsavel_id"),
-        "responsavel_nome": lt.get("responsavel_nome", ""),
-        "data":             lt.get("data", ""),
-        "data_retorno":     lt.get("data_retorno", ""),
-        "motivo":           lt.get("motivo", ""),
-    }
-    adicionadas = corrigidas = 0
-    try:
-        for fid in adicionar:
-            d = dict(base)
-            d["ferramenta_id"] = fid
-            d["lote_id"] = lote_id
-            frow = conn.execute("SELECT local FROM ferramentas WHERE id=?",
-                                (int(fid),)).fetchone()
-            d["origem"] = (frow["local"] if frow else "") or ""
-            insert_movimentacao(conn, d, commit=False)   # valida disponibilidade
-            adicionadas += 1
-        for mid in corrigir:
-            if mid in ativos and _aplicar_correcao(conn, mid):
-                corrigidas += 1
-        _sincronizar_documento_lote(conn, lote_id, documento_id)
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    return adicionadas, corrigidas
+def editar_lote(conn, lote_id, adicionar=None, corrigir=None, quem="", **opcoes):
+    from services.movimentacoes import editar_lote as editar
+    return editar(conn, lote_id, adicionar=adicionar, corrigir=corrigir, quem=quem, **opcoes)
+
 
 def get_pendencias_ferramentas(conn):
     """IDs de ferramentas com movimentação ativa marcada 'não devolvida'.
@@ -1316,25 +1203,19 @@ def get_pendencias_ferramentas(conn):
     ).fetchall()
     return {r[0] for r in rows}
 
-def marcar_nao_devolvida(conn, mov_id, valor=True):
-    """Sinaliza/limpa uma ferramenta em campo como 'não devolvida' (pendência).
-    Não muda o status: a ferramenta segue fora até ser devolvida ou baixada.
-    Retorna True se alguma linha mudou (item existia e estava em campo)."""
-    cur = conn.execute("UPDATE movimentacoes SET nao_devolvida=? WHERE id=? AND status='Ativa'",
-                       (1 if valor else 0, mov_id))
-    conn.commit()
-    return cur.rowcount > 0
+def marcar_nao_devolvida(conn, mov_id, valor=True, **opcoes):
+    from services.movimentacoes import marcar_pendencia
+    from services.transacoes import transacao
+    with transacao(conn):
+        mov = conn.execute('SELECT ferramenta_id FROM movimentacoes WHERE id=?', (mov_id,)).fetchone()
+        if not mov:
+            return False
+        return marcar_pendencia(conn, mov['ferramenta_id'], valor, mov_id=mov_id, **opcoes)
 
-def marcar_nao_devolvida_ferramenta(conn, ferramenta_id, valor=True):
-    """Marca/limpa pendência pela ferramenta: resolve a movimentação ativa dela.
-    Retorna True se mudou (ferramenta estava em campo)."""
-    row = conn.execute(
-        "SELECT id FROM movimentacoes WHERE ferramenta_id=? AND status='Ativa' ORDER BY id DESC LIMIT 1",
-        (ferramenta_id,)
-    ).fetchone()
-    if not row:
-        return False
-    return marcar_nao_devolvida(conn, row[0], valor)
+
+def marcar_nao_devolvida_ferramenta(conn, ferramenta_id, valor=True, **opcoes):
+    from services.movimentacoes import marcar_pendencia
+    return marcar_pendencia(conn, ferramenta_id, valor, **opcoes)
 
 # ── KITS ──────────────────────────────────────────────────────
 def get_kits(conn):
@@ -1354,30 +1235,9 @@ def get_kit(conn, id_):
     k["itens"] = rows_to_dict(conn.execute("SELECT * FROM kit_itens WHERE kit_id=?", (id_,)).fetchall())
     return k
 
-def _rejeita_epi_em_kit(conn, itens):
-    """Itens pessoais não entram em kit, pois exigem entrega a funcionário."""
-    for i in (itens or []):
-        if i.get("tipo") == "Estoque" and i.get("item_id"):
-            row = conn.execute("SELECT epi, tipo_item, categoria, produto FROM estoque WHERE id=?",
-                               (i["item_id"],)).fetchone()
-            tipo = ("EPI" if row and (row["epi"] or
-                    (row["tipo_item"] or "") == "EPI" or
-                    (row["categoria"] or "").strip().casefold() == "epi") else
-                    ((row["tipo_item"] if row else "") or "Estoque"))
-            if row and tipo in ("EPI", "Uniforme"):
-                raise ValidationError(
-                    f"O item '{row['produto']}' é {tipo} e não pode entrar em kit. "
-                    "Registre a saída individualmente para o funcionário.")
-
-def insert_kit(conn, d, itens):
-    _rejeita_epi_em_kit(conn, itens)
-    conn.execute("INSERT INTO kits (codigo,nome,status,descricao) VALUES (?,?,?,?)",
-        (d.get("codigo",""), d["nome"], "Disponível", d.get("descricao","")))
-    kid = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-    for i in itens:
-        conn.execute("INSERT INTO kit_itens (kit_id,tipo,item_id,item_nome,quantidade) VALUES (?,?,?,?,?)",
-            (kid, i["tipo"], i["item_id"], i["item_nome"], i["quantidade"]))
-    conn.commit()
+def insert_kit(conn, d, itens, chave=None):
+    from services.kits import criar
+    return criar(conn, d, itens, chave=chave)
 
 def get_kit_itens(conn, kit_id):
     return rows_to_dict(conn.execute("SELECT * FROM kit_itens WHERE kit_id=?", (kit_id,)).fetchall())
@@ -1386,53 +1246,9 @@ def get_kit_itens(conn, kit_id):
 SCORE_PENALTY_PER_KIT_LOSS = 3  # -3 pontos por item perdido/quebrado/faltante em kit
 
 def retirar_kit(conn, kit_id, responsavel_id, responsavel_nome, retirado_por, obra_id=None):
-    """Retira um kit em nome de um responsável. Para cada item do kit que
-    exista no estoque com quantidade suficiente, debita do estoque (saída).
-    Itens em falta NÃO saem — vão para faltou_estoque_json (aviso).
-    obra_id (centro de custo) é repassado a cada débito de estoque — OPCIONAL aqui,
-    obrigatório na rota. Retorna (retirada_id, faltou_list).
-    """
-    kit = conn.execute("SELECT * FROM kits WHERE id=?", (kit_id,)).fetchone()
-    if not kit:
-        raise ValidationError(f"Kit id={kit_id} não encontrado.")
-    kit = dict(kit)
-    itens = get_kit_itens(conn, kit_id)
-    saiu, faltou = [], []
-    # Tudo-ou-nada (SEC-11): débitos em lote (commit=False) + INSERT da retirada
-    # numa única transação. Falha no meio → rollback (não deixa estoque debitado
-    # sem retirada registrada).
-    try:
-        for item in itens:
-            qtd = _safe_float(item.get("quantidade")) or 0
-            if item.get("tipo") == "Estoque" and item.get("item_id"):
-                ok, msg = registrar_saida_estoque(
-                    conn, item["item_id"], qtd,
-                    "Kit Locação", f"Retirada kit {kit['nome']}", retirado_por,
-                    commit=False, obra_id=obra_id
-                )
-                if ok:
-                    saiu.append({"item_id": item["item_id"], "item_nome": item.get("item_nome", ""),
-                                 "quantidade": qtd})
-                else:
-                    faltou.append({"item_nome": item.get("item_nome", ""), "quantidade": qtd, "motivo": msg})
-            else:
-                # item não-estoque (avulso) sempre acompanha
-                saiu.append({"item_id": item.get("item_id"), "item_nome": item.get("item_nome", ""),
-                             "quantidade": qtd})
-        cur = conn.execute(
-            "INSERT INTO kit_retiradas (kit_id,kit_nome,responsavel_id,responsavel_nome,"
-            "retirado_por,data_saida,status,itens_json,faltou_estoque_json)"
-            " VALUES (?,?,?,?,?,?,?,?,?)",
-            (kit_id, kit["nome"], responsavel_id or None, responsavel_nome or "",
-             retirado_por, datetime.date.today().isoformat(), "Em Campo",
-             _json.dumps(saiu, ensure_ascii=False), _json.dumps(faltou, ensure_ascii=False))
-        )
-        rid = cur.lastrowid
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    return rid, faltou
+    from services.kits import retirar
+    return retirar(conn, kit_id, responsavel_id, responsavel_nome, retirado_por, obra_id)
+
 
 def get_kit_retiradas(conn, status=None):
     q = ("SELECT r.*, k.codigo AS kit_codigo FROM kit_retiradas r "
@@ -1465,11 +1281,11 @@ def _agrupa_itens_por_id(itens):
     lido (crédito de devolução pela metade). Itens avulsos (item_id None) ficam
     separados, um por linha (não há id para agrupar)."""
     agrupado, por_id = [], {}
-    for it in (itens or []):
+    for index, it in enumerate(itens or []):
         iid = it.get("item_id")
         qtd = _safe_float(it.get("quantidade")) or 0.0
         if iid is None:
-            agrupado.append({**it, "quantidade": qtd})
+            agrupado.append({**it, "quantidade": qtd, "item_ref": it.get("item_ref", f"avulso_{index}")})
             continue
         if iid in por_id:
             por_id[iid]["quantidade"] += qtd
@@ -1480,61 +1296,9 @@ def _agrupa_itens_por_id(itens):
     return agrupado
 
 def _sanitiza_devolucao_kit(retirada, devolucao_itens):
-    """Valida a devolução contra a retirada ORIGINAL (fonte = servidor) — SEC-02/03:
-    - só credita itens cujo item_id saiu NESTA retirada (item desconhecido = erro);
-    - qtd_saiu vem do servidor (retirada['itens']), nunca do form/JSON;
-    - quantidades finitas e >= 0; soma (ok+faltou+quebrou+perdeu) <= qtd_saiu;
-    - qtd_ok clampado a [0, qtd_saiu].
-    Retorna a lista saneada; levanta ValidationError se inconsistente."""
-    saiu_por_item = {}
-    for it in (retirada.get("itens") or []):
-        iid = it.get("item_id")
-        if iid is None:
-            continue  # avulso (sem vínculo de estoque) não entra no mapa de estoque
-        saiu_por_item[iid] = saiu_por_item.get(iid, 0.0) + (_safe_float(it.get("quantidade")) or 0.0)
+    from services.kits import conferir_devolucao
+    return conferir_devolucao(retirada, devolucao_itens)
 
-    def _q(v):
-        x = _safe_float(v) or 0.0
-        if not math.isfinite(x) or x < 0:
-            raise ValidationError("Quantidade de devolução inválida.")
-        return x
-
-    saneado = []
-    vistos = set()
-    for it in (devolucao_itens or []):
-        iid = it.get("item_id")
-        ok, fal, qbr, per = (_q(it.get("qtd_ok")), _q(it.get("qtd_faltou")),
-                             _q(it.get("qtd_quebrou")), _q(it.get("qtd_perdeu")))
-        if iid is None:
-            # Avulso: nunca credita estoque (o reentra pula item_id falsy), mas as
-            # perdas entram no relatório (get_kit_perdas). Fica FORA da checagem de
-            # pertinência por item_id — SEC-02/03 vale só para itens de estoque.
-            if None in vistos:
-                continue
-            vistos.add(None)
-            saneado.append({**it, "item_id": None,
-                            "qtd_ok": ok, "qtd_faltou": fal, "qtd_quebrou": qbr, "qtd_perdeu": per})
-            continue
-        if iid not in saiu_por_item:
-            raise ValidationError("Item devolvido não pertence a esta retirada.")
-        # Kit pode ter o MESMO item_id em 2 linhas (qtd somada em saiu_por_item).
-        # O form tem 1 campo ok_<iid> por item_id, então credita-se UMA vez por
-        # item_id (qtd_saiu = total) — evita crédito em dobro.
-        if iid in vistos:
-            continue
-        vistos.add(iid)
-        qtd_saiu = round(saiu_por_item[iid], 4)
-        if round(ok + fal + qbr + per, 4) > qtd_saiu + 1e-9:
-            raise ValidationError("Devolução soma mais que a quantidade que saiu.")
-        ok = min(ok, qtd_saiu)
-        # Reconcilia: o que saiu mas não foi declarado (nem OK, nem faltou/quebrou/
-        # perdeu) conta como FALTOU — assim nenhuma unidade "some" sem rastro.
-        declarado = round(ok + fal + qbr + per, 4)
-        if declarado < qtd_saiu - 1e-9:
-            fal = round(fal + (qtd_saiu - declarado), 4)
-        saneado.append({**it, "item_id": iid, "qtd_saiu": qtd_saiu,
-                        "qtd_ok": ok, "qtd_faltou": fal, "qtd_quebrou": qbr, "qtd_perdeu": per})
-    return saneado
 
 def _reentra_estoque_devolucao(conn, retirada, devolucao_itens, devolvido_por):
     """Reentra no estoque apenas qtd_ok de cada item ('Usados'). Não commita
@@ -1545,7 +1309,7 @@ def _reentra_estoque_devolucao(conn, retirada, devolucao_itens, devolvido_por):
             ok, msg = registrar_entrada_estoque(
                 conn, it["item_id"], qtd_ok,
                 "Devolução Kit", f"Kit {retirada.get('kit_nome','')} (Usados)", devolvido_por,
-                commit=False
+                commit=False, kit_retirada_id=retirada['id']
             )
             # Bloquear e avisar: se a reposição falha (ex.: item excluído do estoque),
             # levanta — o caller faz rollback e nada é marcado como devolvido.
@@ -1568,86 +1332,20 @@ def _update_status_condicional(conn, sql, params, erro_msg):
 
 def registrar_devolucao_kit(conn, retirada_id, devolucao_itens, devolvido_por,
                             aprovado=False, aprovado_por=None):
-    """Registra devolução de uma retirada de kit.
-    aprovado=False (user comum) → status 'Aguardando Aprovação', estoque INTACTO.
-    aprovado=True (admin devolve direto) → reentra qtd_ok 'Usados', status 'Devolvido'.
-    A devolução é SANEADA contra a retirada do servidor antes de qualquer crédito."""
-    retirada = get_kit_retirada(conn, retirada_id)
-    if not retirada:
-        raise ValidationError(f"Retirada id={retirada_id} não encontrada.")
-    if retirada.get("status") == "Devolvido":
-        raise ValidationError("Esta retirada já foi devolvida.")
-    devolucao_itens = _sanitiza_devolucao_kit(retirada, devolucao_itens)  # SEC-02/03
-    dev_json = _json.dumps(devolucao_itens, ensure_ascii=False)
-    if not aprovado:
-        conn.execute(
-            "UPDATE kit_retiradas SET status='Aguardando Aprovação', devolucao_json=?, "
-            "devolvido_por=? WHERE id=?",
-            (dev_json, devolvido_por, retirada_id)
-        )
-        conn.commit()
-        return "Aguardando Aprovação"
-    # Admin devolve direto: transição atômica condicional + crédito numa transação (SEC-10/11).
-    try:
-        _update_status_condicional(
-            conn,
-            "UPDATE kit_retiradas SET status='Devolvido', devolucao_json=?, data_devolucao=?, "
-            "devolvido_por=?, aprovado_por=? WHERE id=? AND status='Em Campo'",
-            (dev_json, datetime.date.today().isoformat(), devolvido_por,
-             aprovado_por or devolvido_por, retirada_id),
-            "Retirada não está mais disponível para devolução direta."
-        )
-        _reentra_estoque_devolucao(conn, retirada, devolucao_itens, devolvido_por)
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    return "Devolvido"
+    from services.kits import devolver
+    return devolver(conn, retirada_id, devolucao_itens, devolvido_por,
+                    aprovado=aprovado, aprovado_por=aprovado_por)
 
-def aprovar_devolucao_kit(conn, retirada_id, aprovado_por):
-    """Admin aprova devolução pendente: reentra estoque + finaliza.
-    Re-valida o JSON gravado contra a retirada (SEC-02/03) e usa transição
-    atômica condicional para evitar crédito em dobro no duplo-clique (SEC-10)."""
-    retirada = get_kit_retirada(conn, retirada_id)
-    if not retirada:
-        raise ValidationError(f"Retirada id={retirada_id} não encontrada.")
-    if retirada.get("status") != "Aguardando Aprovação":
-        raise ValidationError("Esta retirada não está aguardando aprovação.")
-    devolucao_itens = _sanitiza_devolucao_kit(retirada, retirada.get("devolucao", []))
-    try:
-        _update_status_condicional(
-            conn,
-            "UPDATE kit_retiradas SET status='Devolvido', data_devolucao=?, aprovado_por=? "
-            "WHERE id=? AND status='Aguardando Aprovação'",
-            (datetime.date.today().isoformat(), aprovado_por, retirada_id),
-            "Devolução já aprovada por outra ação."
-        )
-        _reentra_estoque_devolucao(conn, retirada, devolucao_itens,
-                                   retirada.get("devolvido_por") or aprovado_por)
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    return "Devolvido"
+
+def aprovar_devolucao_kit(conn, retirada_id, aprovado_por, versao=None):
+    from services.kits import aprovar
+    return aprovar(conn, retirada_id, aprovado_por, versao=versao)
+
 
 def get_kit_perdas_por_responsavel(conn):
-    """Soma itens faltou+quebrou+perdeu por responsavel_id (retiradas devolvidas).
-    Alimenta o controle de cuidado (get_analise)."""
-    perdas = {}
-    rows = conn.execute(
-        "SELECT responsavel_id, devolucao_json FROM kit_retiradas WHERE status='Devolvido'"
-    ).fetchall()
-    for row in rows:
-        rid = row[0]
-        if rid is None:
-            continue
-        for it in _safe_json_loads(row[1]):
-            perdas[rid] = perdas.get(rid, 0) + (
-                (_safe_float(it.get("qtd_faltou")) or 0)
-                + (_safe_float(it.get("qtd_quebrou")) or 0)
-                + (_safe_float(it.get("qtd_perdeu")) or 0)
-            )
-    return perdas
+    """Compatibilidade: subtotal legível; consulte resumo para as pendências."""
+    from services.analise_funcionarios import resumo_kits_por_responsavel
+    return {rid: s['ocorrencias'] for rid, s in resumo_kits_por_responsavel(conn).items()}
 
 # ── ANÁLISE ───────────────────────────────────────────────────
 def get_analise(conn):
@@ -1658,12 +1356,14 @@ def get_analise(conn):
     stats_rows = conn.execute(
         "SELECT responsavel_id, "
         "COUNT(*) as total, "
-        "SUM(CASE WHEN status='Ativa' THEN 1 ELSE 0 END) as ativas "
+        "SUM(CASE WHEN status='Ativa' THEN 1 ELSE 0 END) as ativas, "
+        "SUM(CASE WHEN status='Concluída' THEN 1 ELSE 0 END) as concluidas "
         # Corrigida fora: engano corrigido não conta no total do funcionário.
-        "FROM movimentacoes WHERE status != 'Corrigida' GROUP BY responsavel_id"
+        "FROM movimentacoes WHERE status IS NULL OR status != 'Corrigida' GROUP BY responsavel_id"
     ).fetchall()
-    stats = {r["responsavel_id"]: {"total": r["total"], "ativas": r["ativas"]} for r in stats_rows}
-    perdas_kit_map = get_kit_perdas_por_responsavel(conn)
+    stats = {r["responsavel_id"]: dict(r) for r in stats_rows}
+    from services.analise_funcionarios import resumo_kits_por_responsavel
+    kits_map = resumo_kits_por_responsavel(conn)
     # Histórico (últimos 20 por responsável) em UMA query com window function, em
     # vez de 1 query por funcionário (N+1 que crescia com o quadro). ROW_NUMBER
     # particiona por responsável e corta em 20; agrupa em memória depois.
@@ -1672,7 +1372,7 @@ def get_analise(conn):
         rows_hist = conn.execute(
             "SELECT * FROM (SELECT *, ROW_NUMBER() OVER "
             "(PARTITION BY responsavel_id ORDER BY id DESC) AS _rn FROM movimentacoes "
-            "WHERE status != 'Corrigida') WHERE _rn <= 20 ORDER BY id DESC"
+            "WHERE status IS NULL OR status != 'Corrigida') WHERE _rn <= 20 ORDER BY id DESC"
         ).fetchall()
         for m in rows_hist:
             d = dict(m); d.pop("_rn", None)
@@ -1682,19 +1382,22 @@ def get_analise(conn):
         # (mais round-trips, mas roda em qualquer versão). Fail-safe de deploy.
         for f in funcs:
             hist_map[f["id"]] = rows_to_dict(conn.execute(
-                "SELECT * FROM movimentacoes WHERE responsavel_id=? AND status != 'Corrigida'"
+                "SELECT * FROM movimentacoes WHERE responsavel_id=? AND (status IS NULL OR status != 'Corrigida')"
                 " ORDER BY id DESC LIMIT 20", (f["id"],)).fetchall())
     result = []
     for f in funcs:
-        s          = stats.get(f["id"], {"total": 0, "ativas": 0})
+        s          = stats.get(f["id"], {"total": 0, "ativas": 0, "concluidas": 0})
         total      = s["total"]
         ativas     = s["ativas"]
-        concluidas = total - ativas
-        perdas_kit = perdas_kit_map.get(f["id"], 0)
+        concluidas = s["concluidas"]
+        kits = kits_map.get(f['id'], {'ocorrencias': 0, 'a_conferir': 0,
+            'aguardando_aprovacao': 0, 'em_campo': 0, 'devolvidos': 0})
+        perdas_kit = kits['ocorrencias']
         base       = 100 - ativas * SCORE_PENALTY_PER_ACTIVE_MOV - perdas_kit * SCORE_PENALTY_PER_KIT_LOSS
         score      = max(0, base) if (total > 0 or perdas_kit > 0) else 100
         result.append({"funcionario": f, "total": total, "ativas": ativas,
-                       "concluidas": concluidas, "perdas_kit": perdas_kit,
+                       "concluidas": concluidas, "a_conferir": total - ativas - concluidas,
+                       "perdas_kit": perdas_kit, "kits": kits,
                        "score": score, "historico": hist_map.get(f["id"], [])})
     result.sort(key=lambda x: x["score"], reverse=True)
     return result
@@ -1793,17 +1496,13 @@ def _seed_demo(conn):
 
 # ── HELPERS ──────────────────────────────────────────────────────
 def _now():
-    return datetime.datetime.now().isoformat(timespec='seconds')
+    return agora_br().isoformat(timespec='seconds')
 
 def _safe_float(value, default=0.0):
     # SEC-19: rejeita não-finito (inf/nan, ex.: '1e999') devolvendo o default —
     # espelha helpers._safe_float. Sem isso, a edição direta de estoque gravava
     # inf/nan e quebrava valor_total na tela toda.
-    try:
-        f = float(value or default)
-    except (ValueError, TypeError):
-        return default
-    return f if math.isfinite(f) else default
+    return numero_seguro(value, default)
 
 def _safe_qty(value, default=0.0):
     """Quantidade saneada: finita e dentro de [0, 1_000_000]. Chokepoint único
@@ -1834,7 +1533,7 @@ def _seed_admin(conn):
         conn.commit()
         if not os.environ.get('ADMIN_PASSWORD'):
             print("\n" + "="*52)
-            print("  PRIMEIRO ACESSO — SENHA GERADA AUTOMATICAMENTE")
+            print("  PRIMEIRO ACESSO: SENHA GERADA AUTOMATICAMENTE")
             print(f"  Usuário : admin")
             print(f"  Senha   : {pwd}")
             print("  Altere após o primeiro login!")
@@ -1860,7 +1559,7 @@ def get_usuarios(conn):
         "SELECT id, username, nome, role, ativo, perm_ferramentas, perm_movimentacoes, "
         "perm_kits, perm_estoque, perm_obras, perm_funcionarios, perm_relatorios, "
         "perm_configuracoes, perm_cadastros, perm_visualizacao, perm_diario, funcionario_id, "
-        "created_at, last_login "
+        "created_at, last_login, permissoes_json "
         "FROM usuarios ORDER BY nome"
     ).fetchall())
 
@@ -1869,7 +1568,7 @@ def get_usuario_id(conn, id_):
         "SELECT id, username, nome, role, ativo, perm_ferramentas, perm_movimentacoes, "
         "perm_kits, perm_estoque, perm_obras, perm_funcionarios, perm_relatorios, "
         "perm_configuracoes, perm_cadastros, perm_visualizacao, perm_diario, funcionario_id, "
-        "created_at, last_login "
+        "created_at, last_login, permissoes_json "
         "FROM usuarios WHERE id=?", (id_,)
     ).fetchone()
     return dict(r) if r else {}
@@ -1878,67 +1577,20 @@ def get_usuario_by_username(conn, username):
     r = conn.execute("SELECT * FROM usuarios WHERE username=? AND ativo=1", (username,)).fetchone()
     return dict(r) if r else {}
 
-def insert_usuario(conn, d):
-    h, s = _hash_pwd(d["senha"])
-    conn.execute(
-        "INSERT INTO usuarios (username,nome,senha_hash,salt,role,ativo,"
-        "perm_ferramentas,perm_movimentacoes,perm_kits,perm_estoque,"
-        "perm_obras,perm_funcionarios,perm_relatorios,perm_configuracoes,perm_cadastros,"
-        "perm_visualizacao,perm_diario,funcionario_id,created_at)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (d["username"].lower().strip(), d["nome"], h, s, d.get("role","user"), int(d.get("ativo",1)),
-         int("perm_ferramentas" in d), int("perm_movimentacoes" in d),
-         int("perm_kits" in d), int("perm_estoque" in d),
-         int("perm_obras" in d), int("perm_funcionarios" in d),
-         int("perm_relatorios" in d), int("perm_configuracoes" in d),
-         int("perm_cadastros" in d), int("perm_visualizacao" in d),
-         int("perm_diario" in d),
-         d.get("funcionario_id") or None, _now())
-    )
-    conn.commit()
+def insert_usuario(conn, d, *, chave=None, quem=""):
+    from services.usuarios import criar
+    return criar(conn, d, chave=chave, quem=quem)
 
-def update_usuario(conn, id_, d):
-    atual = conn.execute("SELECT role, ativo FROM usuarios WHERE id=?", (id_,)).fetchone()
-    if not atual:
-        raise NotFoundError("Usuário não encontrado.")
-    novo_role = d.get("role", "user")
-    if novo_role not in ("admin", "user"):
-        raise ValidationError("Perfil de usuário inválido.")
-    novo_ativo = int(d.get("ativo", "1") == "1")
-    deixa_de_ser_admin_ativo = (
-        atual["role"] == "admin" and atual["ativo"] == 1
-        and not (novo_role == "admin" and novo_ativo == 1)
-    )
-    if deixa_de_ser_admin_ativo:
-        admins_ativos = conn.execute(
-            "SELECT COUNT(*) FROM usuarios WHERE role='admin' AND ativo=1"
-        ).fetchone()[0]
-        if admins_ativos <= 1:
-            raise ValidationError(
-                "Não é possível rebaixar ou desativar o último administrador ativo."
-            )
-    conn.execute(
-        "UPDATE usuarios SET nome=?,role=?,ativo=?,perm_ferramentas=?,perm_movimentacoes=?,"
-        "perm_kits=?,perm_estoque=?,perm_obras=?,perm_funcionarios=?,perm_relatorios=?,"
-        "perm_configuracoes=?,perm_cadastros=?,perm_visualizacao=?,perm_diario=?,"
-        "funcionario_id=? WHERE id=?",
-        (d["nome"], novo_role, novo_ativo,
-         int("perm_ferramentas" in d), int("perm_movimentacoes" in d),
-         int("perm_kits" in d), int("perm_estoque" in d),
-         int("perm_obras" in d), int("perm_funcionarios" in d),
-         int("perm_relatorios" in d), int("perm_configuracoes" in d),
-         int("perm_cadastros" in d), int("perm_visualizacao" in d),
-         int("perm_diario" in d),
-         (d.get("funcionario_id") or None), id_)
-    )
-    if d.get("senha","").strip():
-        h, s = _hash_pwd(d["senha"])
-        conn.execute("UPDATE usuarios SET senha_hash=?,salt=? WHERE id=?", (h,s,id_))
-    conn.commit()
+
+def update_usuario(conn, id_, d, *, versao=None, quem="", manter_sessao=None):
+    from services.usuarios import editar
+    return editar(conn, id_, d, versao=versao, quem=quem, manter_sessao=manter_sessao)
+
 
 def delete_usuario(conn, id_):
-    conn.execute("DELETE FROM usuarios WHERE id=? AND role!='admin'", (id_,))
-    conn.commit()
+    from services.usuarios import excluir
+    return excluir(conn, id_)
+
 
 def update_last_login(conn, id_):
     conn.execute("UPDATE usuarios SET last_login=? WHERE id=?", (_now(), id_))
@@ -1961,7 +1613,7 @@ def log_attempt(conn, username, ip, sucesso):
     conn.commit()
 
 def count_failures(conn, username, ip, minutes=LOGIN_FAILURE_WINDOW_MINUTES):
-    cutoff = (datetime.datetime.now() - datetime.timedelta(minutes=minutes)).isoformat()
+    cutoff = (agora_br() - datetime.timedelta(minutes=minutes)).isoformat()
     r = conn.execute(
         "SELECT COUNT(*) FROM login_attempts "
         "WHERE username=? AND ip=? AND sucesso=0 AND timestamp>?",
@@ -1970,7 +1622,7 @@ def count_failures(conn, username, ip, minutes=LOGIN_FAILURE_WINDOW_MINUTES):
     return r[0] if r else 0
 
 def count_failures_by_ip(conn, ip, minutes=LOGIN_FAILURE_WINDOW_MINUTES):
-    cutoff = (datetime.datetime.now() - datetime.timedelta(minutes=minutes)).isoformat()
+    cutoff = (agora_br() - datetime.timedelta(minutes=minutes)).isoformat()
     r = conn.execute(
         "SELECT COUNT(*) FROM login_attempts WHERE ip=? AND sucesso=0 AND timestamp>?",
         (ip, cutoff)
@@ -1981,7 +1633,7 @@ def prune_login_attempts(conn, days=7):
     """Remove tentativas de login mais velhas que `days`. O lockout é de 30min,
     então nada além de alguns dias tem valor — impede a tabela (varrida a cada
     login por count_failures) de crescer sem teto. Chamada na manutenção do app."""
-    cutoff = (datetime.datetime.now() - datetime.timedelta(days=days)).isoformat()
+    cutoff = (agora_br() - datetime.timedelta(days=days)).isoformat()
     cur = conn.execute("DELETE FROM login_attempts WHERE timestamp < ?", (cutoff,))
     conn.commit()
     return cur.rowcount or 0
@@ -2074,7 +1726,7 @@ def get_all_sessions_with_user(conn, limit=100):
 
 def get_online_user_ids(conn, minutes=5):
     """Set de user_ids com pelo menos uma sessão ativa nos últimos N minutos."""
-    cutoff = (datetime.datetime.now() - datetime.timedelta(minutes=minutes)).isoformat(timespec='seconds')
+    cutoff = (agora_br() - datetime.timedelta(minutes=minutes)).isoformat(timespec='seconds')
     rows = conn.execute(
         "SELECT DISTINCT user_id FROM user_sessions WHERE last_seen >= ?",
         (cutoff,)
@@ -2083,14 +1735,14 @@ def get_online_user_ids(conn, minutes=5):
 
 def cleanup_stale_sessions(conn, minutes=60):
     """Remove sessões inativas há mais de N minutos. Retorna nº removidas."""
-    cutoff = (datetime.datetime.now() - datetime.timedelta(minutes=minutes)).isoformat(timespec='seconds')
+    cutoff = (agora_br() - datetime.timedelta(minutes=minutes)).isoformat(timespec='seconds')
     cur = conn.execute("DELETE FROM user_sessions WHERE last_seen < ?", (cutoff,))
     conn.commit()
     return cur.rowcount or 0
 
 # ── DOCUMENTOS DE RETIRADA ────────────────────────────────────────
 def _next_doc_num(conn):
-    year = datetime.datetime.now().year
+    year = agora_br().year
     # Usa MAX do sufixo numérico (não COUNT) para evitar colisões ao excluir docs
     r = conn.execute(
         "SELECT MAX(CAST(SUBSTR(numero, ?) AS INTEGER)) FROM documentos_retirada WHERE numero LIKE ?",
@@ -2108,7 +1760,13 @@ def _doc_dict(r):
     d["mov_ids"] = _safe_json_loads(d.get("mov_ids_json"))
     return d
 
-def create_documento_retirada(conn, mov_ids, emitido_por):
+def create_documento_retirada(conn, mov_ids, emitido_por, commit=True):
+    from services.transacoes import transacao
+    with transacao(conn, commit=commit):
+        return _create_documento_retirada(conn, mov_ids, emitido_por)
+
+
+def _create_documento_retirada(conn, mov_ids, emitido_por):
     """Cria 1 documento para uma retirada de 1+ movimentações.
 
     mov_ids: int (legado, 1 movimentação) ou list[int] (grupo).
@@ -2116,6 +1774,7 @@ def create_documento_retirada(conn, mov_ids, emitido_por):
     """
     if isinstance(mov_ids, int):
         mov_ids = [mov_ids]
+    mov_ids = list(dict.fromkeys(mov_ids))
     movs = []
     for mid in mov_ids:
         mov = conn.execute("SELECT * FROM movimentacoes WHERE id=?", (mid,)).fetchone()
@@ -2123,36 +1782,34 @@ def create_documento_retirada(conn, mov_ids, emitido_por):
             movs.append(mov)
     if not movs:
         return None
-    first_id = movs[0]["id"]
-    existing = conn.execute("SELECT numero FROM documentos_retirada WHERE movimentacao_id=?", (first_id,)).fetchone()
-    if existing: return existing[0]
+    if len(movs) != len(mov_ids):
+        raise ValidationError('O comprovante contém uma movimentação inexistente.')
+    docs = [get_documento_retirada(conn, mov['id']) for mov in movs]
+    if any(docs):
+        if all(docs) and len({doc['id'] for doc in docs}) == 1:
+            return docs[0]['numero']
+        raise ValidationError('As movimentações já possuem comprovantes diferentes ou parcialmente emitidos. Confira os documentos existentes.')
+    campos = ('destino', 'responsavel_id', 'responsavel_nome', 'data', 'data_retorno', 'motivo')
+    if any(any(mov[campo] != movs[0][campo] for campo in campos) for mov in movs):
+        raise ValidationError('Um comprovante deve reunir movimentações do mesmo responsável, destino e período.')
+    first_id = movs[0]['id']
     itens = [{"ferramenta_id": m["ferramenta_id"], "label": m["ferramenta_desc"] or "",
               "origem": m["origem"] or ""} for m in movs]
     labels = ", ".join(it["label"] for it in itens if it["label"])
     mov0 = movs[0]
-    # Retry em colisão de numero (UNIQUE): dois requests simultâneos podem
-    # ler o mesmo MAX em _next_doc_num — o perdedor regenera e tenta de novo.
-    for tentativa in range(3):
-        num = _next_doc_num(conn)
-        try:
-            conn.execute(
-                "INSERT INTO documentos_retirada (numero,movimentacao_id,ferramenta_label,origem,destino,"
-                "responsavel,data,data_retorno_prev,motivo,emitido_por,timestamp,itens_json,mov_ids_json) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (num, first_id, labels, mov0["origem"], mov0["destino"],
-                 mov0["responsavel_nome"], mov0["data"], mov0["data_retorno"] or "", mov0["motivo"] or "",
-                 emitido_por, _now(), _json.dumps(itens, ensure_ascii=False),
-                 _json.dumps([m["id"] for m in movs]))
-            )
-            conn.commit()
-            return num
-        except sqlite3.IntegrityError:
-            conn.rollback()
-            if tentativa == 2:
-                raise
-    return None
+    num = _next_doc_num(conn)
+    conn.execute(
+        "INSERT INTO documentos_retirada (numero,movimentacao_id,ferramenta_label,origem,destino,"
+        "responsavel,data,data_retorno_prev,motivo,emitido_por,timestamp,itens_json,mov_ids_json) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (num, first_id, labels, mov0["origem"], mov0["destino"],
+         mov0["responsavel_nome"], mov0["data"], mov0["data_retorno"] or "", mov0["motivo"] or "",
+         emitido_por, _now(), _json.dumps(itens, ensure_ascii=False),
+         _json.dumps([m["id"] for m in movs]))
+    )
+    return num
 
-def get_documento_retirada(conn, mov_id):
+def get_documento_retirada(conn, mov_id, revisao=None):
     r = conn.execute("SELECT * FROM documentos_retirada WHERE movimentacao_id=?", (mov_id,)).fetchone()
     if not r:
         # mov pode ser membro do grupo (não a primeira) — busca via mov_ids_json
@@ -2160,11 +1817,65 @@ def get_documento_retirada(conn, mov_id):
             "SELECT * FROM documentos_retirada WHERE mov_ids_json IS NOT NULL AND EXISTS "
             "(SELECT 1 FROM json_each(documentos_retirada.mov_ids_json) WHERE value=?)",
             (mov_id,)).fetchone()
-    return _doc_dict(r)
+    if not r:
+        r = conn.execute('''SELECT d.* FROM documentos_retirada d
+            JOIN documento_retirada_revisoes h ON h.documento_id=d.id
+            WHERE json_extract(h.snapshot_json,'$.movimentacao_id')=? OR EXISTS
+            (SELECT 1 FROM json_each(json_extract(h.snapshot_json,'$.mov_ids_json')) WHERE value=?)
+            ORDER BY h.versao DESC LIMIT 1''', (mov_id, mov_id)).fetchone()
+    if not r:
+        return {}
+    atual = dict(r)
+    historico = [dict(h) for h in conn.execute('''SELECT versao,criado_em,usuario,justificativa
+        FROM documento_retirada_revisoes WHERE documento_id=? ORDER BY versao DESC''', (r['id'],))]
+    if revisao is not None and revisao != atual['versao']:
+        anterior = conn.execute('''SELECT snapshot_json FROM documento_retirada_revisoes
+            WHERE documento_id=? AND versao=?''', (r['id'], revisao)).fetchone()
+        if not anterior:
+            return {}
+        r = _json.loads(anterior['snapshot_json'])
+    doc = _doc_dict(r)
+    doc.update(versao_atual=atual['versao'], situacao_atual=atual['situacao'],
+               historico=historico, versao_historica=doc['versao'] != atual['versao'])
+    return doc
 
-def get_documentos_retirada(conn, limit=200):
+def movimentos_com_documento(conn, mov_ids):
+    """Somente vínculos necessários à lista, sem carregar conteúdo de comprovantes."""
+    ids = sorted(set(mov_ids))
+    encontrados = set()
+    for inicio in range(0, len(ids), 400):
+        bloco = ids[inicio:inicio + 400]
+        placeholders = ','.join('?' for _ in bloco)
+        # JSON legado ausente/ilegível usa o vínculo principal. Objetos e
+        # valores escalares também não constituem uma lista de movimentos.
+        rows = conn.execute(f"""
+            WITH documentos AS (
+                SELECT movimentacao_id,
+                       CASE WHEN json_valid(mov_ids_json)
+                            THEN CASE WHEN json_type(mov_ids_json)='array'
+                                      THEN mov_ids_json ELSE '[]' END
+                            ELSE '[]' END AS ids
+                FROM documentos_retirada
+            )
+            SELECT movimentacao_id AS mov_id FROM documentos
+            WHERE json_array_length(ids)=0 AND movimentacao_id IN ({placeholders})
+            UNION
+            SELECT j.value AS mov_id FROM documentos d, json_each(d.ids) j
+            WHERE j.type='integer' AND j.value IN ({placeholders})
+        """, bloco + bloco)
+        encontrados.update(row['mov_id'] for row in rows)
+    return encontrados
+
+
+def get_documentos_retirada(conn, limit=200, antes=None):
+    """Documentos por ordem de emissão, com cursor estável pelo identificador."""
+    where, params = '', []
+    if antes is not None:
+        where = ' WHERE id < ?'
+        params.append(antes)
+    params.append(-1 if limit is None else limit)
     return [_doc_dict(r) for r in conn.execute(
-        "SELECT * FROM documentos_retirada ORDER BY timestamp DESC LIMIT ?", (limit,)
+        'SELECT * FROM documentos_retirada' + where + ' ORDER BY id DESC LIMIT ?', params
     ).fetchall()]
 
 # ── KIT RELATÓRIOS ────────────────────────────────────────────────
@@ -2213,7 +1924,7 @@ def get_manutencoes(conn, ferramenta_id=None, limit=50, status=None):
         params.append(int(limit))
     rows = rows_to_dict(conn.execute(q, params).fetchall())
 
-    hoje = datetime.date.today()
+    hoje = hoje_br()
     for row in rows:
         try:
             entrada = datetime.date.fromisoformat((row.get("data_entrada") or "")[:10])
@@ -2244,7 +1955,7 @@ def get_manutencao(conn, id_):
     try:
         entrada = datetime.date.fromisoformat((row.get("data_entrada") or "")[:10])
         fim_raw = row.get("data_retorno_real") if row.get("status") == "Concluida" else None
-        fim = datetime.date.fromisoformat((fim_raw or "")[:10]) if fim_raw else datetime.date.today()
+        fim = datetime.date.fromisoformat((fim_raw or "")[:10]) if fim_raw else hoje_br()
         row["dias_em_manutencao"] = max(0, (fim - entrada).days)
     except (TypeError, ValueError):
         row["dias_em_manutencao"] = None
@@ -2256,80 +1967,23 @@ def get_manutencao(conn, id_):
     return row
 
 def insert_manutencao(conn, d):
-    fid = int(d["ferramenta_id"])
-    # Não enviar p/ manutenção ferramenta em campo: a movimentação ficaria
-    # órfã (Ativa) e o estado inconsistente. Exige devolução antes.
-    f = conn.execute(
-        "SELECT tipo, numero_tipo, status FROM ferramentas WHERE id=?", (fid,)
-    ).fetchone()
-    if not f:
-        raise FerramentaNotFoundError(fid)
-    if f and f["status"] == "Em Uso":
-        raise ValidationError("Ferramenta está em uso (em campo) — registre a devolução antes de enviar para manutenção.")
-    if f["status"] == "Manutenção":
-        raise ValidationError("Ferramenta já está em manutenção.")
-    label = f"{f['tipo']} {f['numero_tipo']}"
-    conn.execute(
-        "INSERT INTO manutencoes (ferramenta_id,ferramenta_ref_id,ferramenta_label,tipo,descricao,custo,"
-        "data_entrada,data_retorno_prev,status,responsavel,observacoes) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-        (fid, fid, label, "Não informado", "", 0,
-         datetime.date.today().isoformat(), "",
-         "Em Manutenção", "", "")
-    )
-    conn.execute("UPDATE ferramentas SET status='Manutenção' WHERE id=?", (fid,))
-    conn.commit()
+    from services.manutencoes import abrir
+    return abrir(conn, d)
 
-def concluir_manutencao(conn, id_, d):
-    """Conclui a manutenção registrando os dados reais do serviço.
 
-    O tempo não é recebido do formulário: é sempre derivado das datas de
-    entrada e conclusão. Custo zero é aceito (garantia/cortesia), mas o campo
-    precisa ser informado explicitamente.
-    """
-    m = conn.execute("SELECT * FROM manutencoes WHERE id=?", (id_,)).fetchone()
-    if not m:
-        return False
-    if m["status"] == "Concluida":
-        return True
+def concluir_manutencao(conn, id_, d, **kwargs):
+    from services.manutencoes import concluir
+    return concluir(conn, id_, d, **kwargs)
 
-    servico = str(d.get("descricao") or "").strip()[:1000]
-    oficina = str(d.get("responsavel") or "").strip()[:200]
-    custo_raw = str(d.get("custo") if d.get("custo") is not None else "").strip()
-    if not servico:
-        raise CampoObrigatorioError("serviço realizado")
-    if not oficina:
-        raise CampoObrigatorioError("loja/oficina de manutenção")
-    if not custo_raw:
-        raise CampoObrigatorioError("custo")
-    try:
-        custo = float(custo_raw.replace(".", "").replace(",", ".")) if "," in custo_raw else float(custo_raw)
-    except (TypeError, ValueError):
-        raise ValidationError("Custo de manutenção inválido.")
-    if not math.isfinite(custo) or custo < 0:
-        raise ValidationError("Custo de manutenção deve ser um valor maior ou igual a zero.")
-
-    observacoes = str(d.get("observacoes") or "").strip()[:1000]
-    conn.execute(
-        "UPDATE manutencoes SET status='Concluida', data_retorno_real=?, "
-        "descricao=?, responsavel=?, custo=?, observacoes=? WHERE id=?",
-        (datetime.date.today().isoformat(), servico, oficina, custo, observacoes, id_)
-    )
-    # Libera ferramenta apenas se ainda esta em manutencao (preserva 'Em Uso' acidental)
-    f = conn.execute("SELECT status FROM ferramentas WHERE id=?", (m["ferramenta_id"],)).fetchone()
-    if f and f["status"] == "Manutenção":
-        conn.execute("UPDATE ferramentas SET status='Disponível', responsavel_id=NULL, responsavel_nome='' WHERE id=?",
-                     (m["ferramenta_id"],))
-    conn.commit()
-    return True
 
 def get_dashboard_manutencao(conn, year=None):
     """Indicadores financeiros e de reincidência para tomada de decisão."""
-    year = int(year or datetime.date.today().year)
+    year = int(year or hoje_br().year)
     resumo = conn.execute(
         "SELECT COUNT(*) AS total, "
         "SUM(CASE WHEN status='Em Manutenção' THEN 1 ELSE 0 END) AS abertas, "
         "SUM(CASE WHEN status='Em Manutenção' AND date(data_entrada) < "
-        "date('now','localtime','-15 days') THEN 1 ELSE 0 END) AS atrasadas, "
+        "date(hoje_br(),'-15 days') THEN 1 ELSE 0 END) AS atrasadas, "
         "SUM(CASE WHEN status='Concluida' THEN 1 ELSE 0 END) AS concluidas, "
         "COALESCE(SUM(CASE WHEN status='Concluida' THEN custo ELSE 0 END),0) AS custo_total, "
         "COALESCE(SUM(CASE WHEN status='Concluida' AND strftime('%Y',data_retorno_real)=? "
@@ -2367,122 +2021,37 @@ def get_ferramenta_historico(conn, ferramenta_id, limit=30):
         "WHERE ferramenta_id=? AND status != 'Corrigida' ORDER BY id DESC LIMIT ?", (ferramenta_id, limit)
     ).fetchall())
     manut = rows_to_dict(conn.execute(
-        "SELECT id, data_entrada as data_ref, tipo as descricao_tipo, responsavel, status, 'Manutenção' as tipo_reg FROM manutencoes "
+        "SELECT id, data_entrada as data_ref, COALESCE(NULLIF(descricao,''),tipo) as descricao_tipo, responsavel, status, resultado, 'Manutenção' as tipo_reg FROM manutencoes "
         "WHERE ferramenta_id=? ORDER BY id DESC LIMIT ?", (ferramenta_id, limit)
     ).fetchall())
-    combined = sorted(movs + manut, key=lambda x: x.get("data_ref") or "", reverse=True)[:limit]
+    pecas = rows_to_dict(conn.execute('''SELECT id,criado_em AS data_ref,acao AS tipo_reg,
+        local AS destino,motivo AS descricao_tipo,usuario AS responsavel_nome,
+        CASE WHEN acao='Destinada para peças' THEN 'Para peças' ELSE 'Manutenção' END AS status
+        FROM ferramenta_pecas_eventos WHERE ferramenta_ref_id=? ORDER BY id DESC LIMIT ?''',
+        (ferramenta_id,limit)).fetchall())
+    combined = sorted(movs + manut + pecas, key=lambda x: x.get("data_ref") or "", reverse=True)[:limit]
     return combined
 
 def get_movimentacoes_por_mes(conn, year=None):
-    if not year:
-        year = datetime.date.today().year
-    rows = conn.execute(
-        "SELECT CAST(strftime('%m', data) AS INTEGER) as mes, "
-        "COUNT(*) as saidas, "
-        "SUM(CASE WHEN status='Concluída' THEN 1 ELSE 0 END) as retornos "
-        # Corrigida fora: saída removida por engano não conta como saída/retorno.
-        "FROM movimentacoes WHERE data >= ? AND data < ? AND status != 'Corrigida' GROUP BY strftime('%m', data)",
-        (f"{year}-01-01", f"{year + 1}-01-01")
-    ).fetchall()
-    data_map = {r["mes"]: {"saidas": r["saidas"], "retornos": r["retornos"]} for r in rows if r["mes"]}
-    return [{"mes": m, **data_map.get(m, {"saidas": 0, "retornos": 0})} for m in range(1, 13)]
+    from services.estatisticas import movimentacoes_mensais
+    return movimentacoes_mensais(conn, hoje_br().year if year is None else year)[0]
 
 # ── ESTOQUE MOVIMENTOS ────────────────────────────────────────────
 def registrar_saida_estoque(conn, estoque_id, quantidade, origem, referencia, usuario,
-                            commit=True, obra_id=None, funcionario_id=None):
-    """Registra saida. Rejeita qtd<=0 ou saida maior que estoque (fail-fast).
-    Retorna (ok, mensagem). Sem MAX(0,...) silencioso — evita mascarar bugs.
-    commit=False permite agrupar várias saídas numa transação (caller commita).
-    obra_id (centro de custo) / funcionario_id (entrega EPI) são OPCIONAIS aqui —
-    a obrigatoriedade é imposta na camada de rota. Grava snapshot de custo e CA."""
-    qtd = _safe_float(quantidade)
-    # Domínio sensato: rejeita não-finito (inf/nan) e teto absurdo (SEC-19).
-    if qtd <= 0:
-        return False, "Quantidade deve ser maior que zero."
-    if not math.isfinite(qtd) or qtd > 1_000_000:
-        return False, "Quantidade fora do limite permitido."
-    item = conn.execute("SELECT * FROM estoque WHERE id=?", (estoque_id,)).fetchone()
-    if not item:
-        return False, "Item nao encontrado."
-    tipo_item = (item["tipo_item"] or "Estoque") if "tipo_item" in item.keys() else "Estoque"
-    if item["epi"] or (item["categoria"] or "").strip().casefold() == "epi":
-        tipo_item = "EPI"
-    elif (item["categoria"] or "").strip().casefold() in ("uniforme", "uniformes"):
-        tipo_item = "Uniforme"
-    funcionario = None
-    if tipo_item in ("EPI", "Uniforme"):
-        if not _funcionario_id_valida(conn, funcionario_id):
-            return False, f"Selecione o funcionário que recebeu o {tipo_item}."
-        funcionario = conn.execute(
-            "SELECT id,nome,funcao FROM funcionarios WHERE id=? AND excluido_em IS NULL",
-            (int(funcionario_id),)
-        ).fetchone()
-        if tipo_item == "EPI" and not (item["ca"] or "").strip():
-            return False, "Este EPI está sem CA. Cadastre o CA antes da entrega."
-        if tipo_item == "Uniforme" and not (item["tamanho"] or "").strip():
-            return False, "Este uniforme está sem tamanho. Cadastre o tamanho antes da entrega."
-    # UPDATE condicional atômico: evita check-then-act (request concorrente
-    # poderia debitar entre o SELECT e o UPDATE e deixar estoque negativo).
-    cur = conn.execute(
-        "UPDATE estoque SET quantidade=quantidade-? WHERE id=? AND quantidade>=?",
-        (qtd, estoque_id, qtd)
-    )
-    if cur.rowcount == 0:
-        # Em lote (commit=False) NÃO faz rollback (nada mudou nesta linha e
-        # rollback derrubaria os débitos anteriores da mesma transação).
-        if commit:
-            conn.rollback()
-        atual = _safe_float(item["quantidade"])
-        return False, f"Estoque insuficiente ({atual:g} {item['unidade']})."
-    # Centro de custo + EPI: grava obra/funcionário do destino e snapshot do custo
-    # (preço pode mudar depois) + CA do EPI no momento da saída.
-    preco = _safe_float(item["preco_unit"])
-    valor_total = round(preco * qtd, 2)
-    ca_snap = (item["ca"] or "") if tipo_item == "EPI" else ""
-    tamanho_snap = (item["tamanho"] or "") if tipo_item == "Uniforme" else ""
-    conn.execute(
-        "INSERT INTO estoque_movimentos "
-        "(estoque_id,produto,tipo,quantidade,origem,referencia,usuario,timestamp,"
-        "obra_id,funcionario_id,valor_unit,valor_total,ca,item_tipo,item_tamanho,"
-        "funcionario_nome,funcionario_funcao)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (estoque_id, item["produto"], "Saída", qtd, origem, referencia, usuario, _now(),
-         obra_id, funcionario_id, preco, valor_total, ca_snap, tipo_item, tamanho_snap,
-         (funcionario["nome"] if funcionario else ""),
-         (funcionario["funcao"] if funcionario else ""))
-    )
-    if commit:
-        conn.commit()
-    return True, ""
+                            commit=True, obra_id=None, funcionario_id=None, chave=None,
+                            pedido_id=None, pedido_item_id=None, kit_retirada_id=None):
+    from services.estoque import movimentar
+    return movimentar(conn, estoque_id, quantidade, origem, referencia, usuario,
+                      saida=True, commit=commit, obra_id=obra_id, funcionario_id=funcionario_id,
+                      chave=chave, pedido_id=pedido_id, pedido_item_id=pedido_item_id, kit_retirada_id=kit_retirada_id)
 
-def registrar_entrada_estoque(conn, estoque_id, quantidade, origem, referencia, usuario, commit=True):
-    """Registra entrada. Rejeita qtd<=0 (fail-fast). Retorna (ok, mensagem).
-    commit=False permite agrupar entradas numa transação (caller commita)."""
-    qtd = _safe_float(quantidade)
-    if qtd <= 0:
-        return False, "Quantidade deve ser maior que zero."
-    if not math.isfinite(qtd) or qtd > 1_000_000:
-        return False, "Quantidade fora do limite permitido."
-    item = conn.execute("SELECT * FROM estoque WHERE id=?", (estoque_id,)).fetchone()
-    if not item:
-        return False, "Item nao encontrado."
-    tipo_item = (item["tipo_item"] or "Estoque") if "tipo_item" in item.keys() else "Estoque"
-    if item["epi"] or (item["categoria"] or "").strip().casefold() == "epi":
-        tipo_item = "EPI"
-    elif (item["categoria"] or "").strip().casefold() in ("uniforme", "uniformes"):
-        tipo_item = "Uniforme"
-    conn.execute(
-        "INSERT INTO estoque_movimentos (estoque_id,produto,tipo,quantidade,origem,"
-        "referencia,usuario,timestamp,item_tipo,item_tamanho,ca)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-        (estoque_id, item["produto"], "Entrada", qtd, origem, referencia, usuario, _now(),
-         tipo_item, (item["tamanho"] or "") if tipo_item == "Uniforme" else "",
-         (item["ca"] or "") if tipo_item == "EPI" else "")
-    )
-    conn.execute("UPDATE estoque SET quantidade=quantidade+? WHERE id=?", (qtd, estoque_id))
-    if commit:
-        conn.commit()
-    return True, ""
+
+def registrar_entrada_estoque(conn, estoque_id, quantidade, origem, referencia, usuario,
+                              commit=True, chave=None, kit_retirada_id=None):
+    from services.estoque import movimentar
+    return movimentar(conn, estoque_id, quantidade, origem, referencia, usuario,
+                      commit=commit, chave=chave, kit_retirada_id=kit_retirada_id)
+
 
 # ── CENTRO DE CUSTO (obra) + EPI ──────────────────────────────────
 def _obra_id_valida(conn, obra_id):
@@ -2508,28 +2077,22 @@ def _funcionario_id_valida(conn, funcionario_id):
         (fid,)
     ).fetchone() is not None
 
-def get_custo_por_obra(conn):
-    """Centro de custo: total de material (Saída) consumido por obra. Junta
-    estoque_movimentos (obra_id) com obras; movimentos sem obra ficam de fora."""
-    rows = conn.execute(
-        "SELECT o.id AS obra_id, o.nome AS obra_nome, o.status AS obra_status, "
-        "COUNT(m.id) AS n_movimentos, COALESCE(SUM(m.valor_total),0) AS total "
-        "FROM obras o "
-        "JOIN estoque_movimentos m ON m.obra_id = o.id AND m.tipo='Saída' "
-        "GROUP BY o.id, o.nome, o.status "
-        "ORDER BY total DESC"
-    ).fetchall()
-    return rows_to_dict(rows)
+def get_custo_por_obra(conn, inicio='', fim=''):
+    from services.custos import por_obra
+    return por_obra(conn,inicio,fim)
 
-def get_custo_obra(conn, obra_id):
-    """Movimentos de saída (material consumido) de uma obra, recentes primeiro."""
+
+def get_custo_obra(conn, obra_id, inicio='', fim=''):
+    """Saídas de uma obra; unidade histórica não depende do cadastro atual."""
     rows = conn.execute(
-        "SELECT m.*, e.unidade AS unidade FROM estoque_movimentos m "
-        "LEFT JOIN estoque e ON e.id = m.estoque_id "
+        "SELECT m.*, COALESCE(NULLIF(TRIM(m.unidade_snapshot),''),'Não registrada') AS unidade "
+        "FROM estoque_movimentos m "
         "WHERE m.obra_id=? AND m.tipo='Saída' ORDER BY m.id DESC",
         (obra_id,)
     ).fetchall()
-    return rows_to_dict(rows)
+    from services.custos import conferir_movimento, periodo, no_periodo
+    inicio,fim = periodo(inicio,fim)
+    return [conferir_movimento(r) for r in rows if no_periodo(r['timestamp'],inicio,fim)]
 
 def get_epi_entregas(conn, funcionario_id=None):
     """Entregas de EPI, inclusive de funcionário desligado em retenção.
@@ -2537,7 +2100,7 @@ def get_epi_entregas(conn, funcionario_id=None):
     q = ("SELECT m.*, "
          "COALESCE(NULLIF(m.funcionario_nome,''),f.nome) AS funcionario_nome_exibicao, "
          "COALESCE(NULLIF(m.funcionario_funcao,''),f.funcao) AS funcionario_funcao_exibicao, "
-         "e.unidade AS unidade "
+         "COALESCE(NULLIF(TRIM(m.unidade_snapshot),''),'Não registrada') AS unidade "
          "FROM estoque_movimentos m "
          "LEFT JOIN funcionarios f ON f.id = m.funcionario_id "
          "LEFT JOIN estoque e ON e.id = m.estoque_id "
@@ -2559,7 +2122,7 @@ def get_funcionarios_com_epi(conn):
         "JOIN estoque_movimentos m ON m.funcionario_id = f.id AND m.tipo='Saída' "
         "AND COALESCE(NULLIF(m.item_tipo,''),'EPI')='EPI' "
         "WHERE f.excluido_em IS NULL OR "
-        "(f.reter_ate IS NOT NULL AND date(f.reter_ate)>=date('now')) "
+        "(f.reter_ate IS NOT NULL AND date(f.reter_ate)>=hoje_br()) "
         "GROUP BY f.id, f.nome, f.funcao, f.status, f.excluido_em, f.reter_ate "
         "ORDER BY f.nome"
     ).fetchall()
@@ -2572,7 +2135,8 @@ def get_dashboard_stats(conn):
         "SELECT COUNT(*) AS total, "
         "SUM(CASE WHEN status='Disponível' THEN 1 ELSE 0 END) AS disp, "
         "SUM(CASE WHEN status='Em Uso'     THEN 1 ELSE 0 END) AS uso, "
-        "SUM(CASE WHEN status='Manutenção' THEN 1 ELSE 0 END) AS manut "
+        "SUM(CASE WHEN status='Manutenção' THEN 1 ELSE 0 END) AS manut, "
+        "SUM(CASE WHEN status='Para peças' THEN 1 ELSE 0 END) AS pecas "
         "FROM ferramentas"
     ).fetchone()
     est = conn.execute(
@@ -2596,6 +2160,7 @@ def get_dashboard_stats(conn):
         "ferramentas_disponiveis": fer["disp"]  or 0,
         "ferramentas_em_uso":      fer["uso"]   or 0,
         "ferramentas_manut":       fer["manut"] or 0,
+        "ferramentas_para_pecas":  fer["pecas"] or 0,
         "estoque_critico":         est["critico"] or 0,
         "obras_ativas":            obr["andamento"] or 0,
         "obras_andamento":         obr["andamento"] or 0,
@@ -2607,12 +2172,12 @@ def get_dashboard_stats(conn):
 
 def get_estoque_movimentos(conn, limit=200):
     return rows_to_dict(conn.execute(
-        "SELECT * FROM estoque_movimentos ORDER BY timestamp DESC LIMIT ?", (limit,)
+        "SELECT * FROM estoque_movimentos ORDER BY timestamp DESC, id DESC LIMIT ?", (limit,)
     ).fetchall())
 
 def get_estoque_movimentos_item(conn, estoque_id, limit=50):
     return rows_to_dict(conn.execute(
-        "SELECT * FROM estoque_movimentos WHERE estoque_id=? ORDER BY timestamp DESC LIMIT ?",
+        "SELECT * FROM estoque_movimentos WHERE estoque_id=? ORDER BY timestamp DESC, id DESC LIMIT ?",
         (estoque_id, limit)
     ).fetchall())
 
@@ -2643,7 +2208,7 @@ _BUSCA_FONTES = {
         "tabela": "ferramentas",
         "perm":   "ferramentas",
         "icon":   "fa-wrench",
-        "url":    "/ferramentas/editar/{id}",
+        "url":    "/ferramentas?ferramenta={id}",
         "label":  "COALESCE(NEW.tipo,'') || ' ' || COALESCE(NEW.numero_tipo,'')",
         "sub":    "COALESCE(NEW.status,'')",
         "corpo":  ("COALESCE(NEW.tipo,'') || ' ' || COALESCE(NEW.numero_tipo,'') || ' ' ||"
@@ -2654,18 +2219,21 @@ _BUSCA_FONTES = {
         "tabela": "estoque",
         "perm":   "estoque",
         "icon":   "fa-warehouse",
-        "url":    "/estoque/editar/{id}",
+        "url":    "/estoque/item/{id}",
         "label":  "COALESCE(NEW.produto,'')",
         "sub":    "COALESCE(NULLIF(NEW.categoria,''),'Estoque')",
         "corpo":  ("COALESCE(NEW.produto,'') || ' ' || COALESCE(NEW.categoria,'') || ' ' ||"
                    " COALESCE(NEW.unidade,'') || ' ' || COALESCE(NEW.fornecedor,'') || ' ' ||"
-                   " COALESCE(NEW.observacoes,'')"),
+                   " COALESCE(NEW.observacoes,'') || ' ' || COALESCE(NEW.marca,'') || ' ' ||"
+                   " COALESCE(NEW.modelo,'') || ' ' || COALESCE(NEW.codigo_interno,'') || ' ' ||"
+                   " COALESCE(NEW.codigo_barras,'') || ' ' || COALESCE(NEW.localizacao,'') || ' ' ||"
+                   " COALESCE(NEW.especificacoes,'')"),
     },
     "obra": {
         "tabela": "obras",
         "perm":   "obras",
         "icon":   "fa-hard-hat",
-        "url":    "/obras/editar/{id}",
+        "url":    "/obras?obra={id}",
         "label":  "COALESCE(NEW.nome,'')",
         "sub":    "COALESCE(NULLIF(NEW.cliente,''), NEW.status, '')",
         "corpo":  ("COALESCE(NEW.nome,'') || ' ' || COALESCE(NEW.cliente,'') || ' ' ||"
@@ -2676,7 +2244,7 @@ _BUSCA_FONTES = {
         "tabela": "funcionarios",
         "perm":   "funcionarios",
         "icon":   "fa-user",
-        "url":    "/funcionarios/editar/{id}",
+        "url":    "/funcionarios?funcionario={id}",
         "label":  "COALESCE(NEW.nome,'')",
         "sub":    "COALESCE(NULLIF(NEW.funcao,''), NEW.status, '')",
         "corpo":  ("COALESCE(NEW.nome,'') || ' ' || COALESCE(NEW.funcao,'') || ' ' ||"
@@ -2773,8 +2341,17 @@ def _ensure_busca_index(conn):
         # SQLite compilado sem FTS5 → segue sem índice; a busca usa o LIKE.
         return False
     for tipo, spec in _BUSCA_FONTES.items():
+        atualizar_estoque = False
+        if tipo == 'estoque':
+            anterior = conn.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_busca_estoque_ai'").fetchone()
+            atualizar_estoque = bool(anterior and 'NEW.codigo_interno' not in anterior['sql'])
+            if atualizar_estoque:
+                for sufixo in ('ai', 'au', 'ad'):
+                    conn.execute(f'DROP TRIGGER IF EXISTS trg_busca_estoque_{sufixo}')
         for sql in _busca_triggers_sql(tipo, spec):
             conn.execute(sql)
+        if atualizar_estoque:
+            _busca_backfill_tipo(conn, tipo, spec)
         # Backfill por tipo (não pelo total): assim uma entidade nova registrada
         # depois é indexada em banco que já tem as antigas.
         indexados = conn.execute(
@@ -3024,14 +2601,9 @@ def search_paged(conn, q, limit=20, tipos=None):
     return {"results": rows, "total": total, "correcao": correcao}
 
 # ── DELETE FERRAMENTA ─────────────────────────────────────────────
-# Regra de negocio: admin pode excluir ferramenta sem manutenção aberta.
-# Componentes e movimentações são removidos; manutenções concluídas permanecem
-# como histórico financeiro e de reincidência, com ferramenta_id=NULL.
-# Score de zelo do funcionario fica imune: movs deletadas nao penalizam
-# (analise.py conta apenas registros existentes; ferramenta excluida = limbo).
-#
-# Trade-off documentado: perde rastreabilidade historica em troca de
-# limpeza completa. Audit log em access_log mantem registro da acao.
+# Ferramentas sem operações abertas podem ir para a lixeira.
+# Componentes são arquivados; movimentações encerradas e manutenções permanecem
+# no histórico. A restauração reutiliza o ID original e recusa conflitos.
 
 def count_ferramenta_refs(conn, id_):
     """Conta referencias da ferramenta em tabelas filhas.
@@ -3090,9 +2662,15 @@ def get_lixeira(conn, tipo=None, limit=200):
     q += " ORDER BY id DESC LIMIT ?"; p.append(limit)
     return rows_to_dict(conn.execute(q, p).fetchall())
 
-def restaurar_lixeira(conn, lix_id):
-    """Re-insere a linha-mãe (novo id) + filhos diretos. Históricos (movimentações/
-    manutenções) NÃO voltam (eventos passados). Retorna (tipo, novo_id) ou None."""
+def restaurar_lixeira(conn, lix_id, quem=''):
+    from services.transacoes import transacao
+    with transacao(conn):
+        return _restaurar_lixeira(conn, lix_id, quem=quem)
+
+
+def _restaurar_lixeira(conn, lix_id, quem=''):
+    """Restaura cadastro e filhos; ferramentas conservam a identidade original.
+    Históricos existentes não são duplicados. Retorna (tipo, id) ou None."""
     r = conn.execute("SELECT * FROM lixeira WHERE id=?", (lix_id,)).fetchone()
     if not r:
         return None
@@ -3101,20 +2679,71 @@ def restaurar_lixeira(conn, lix_id):
         return None
     fk_por_tabela = {"componentes": "ferramenta_id", "kit_itens": "kit_id",
                      "pedido_itens": "pedido_id"}
-    try:
+    if r['tipo'] == 'ferramenta':
+        pai = snap['pai']
+        if snap.get('_tabela') != 'ferramentas' or pai.get('status') not in ('Disponível', 'Para peças'):
+            raise ValidationError('Este arquivo contém uma ferramenta com situação pendente. Regularize o registro antes de restaurar.')
+        if any(m.get('status') == 'Ativa' for m in snap.get('filhos', {}).get('movimentacoes', [])):
+            raise ValidationError('Este arquivo contém retirada aberta e exige conferência antes da restauração.')
+        from services.regularizacao_movimentacoes import arquivo_regularizado
+        if any(m.get('status') not in ('Concluída', 'Corrigida')
+               and not arquivo_regularizado(conn, m, pai.get('id'))
+               for m in snap.get('filhos', {}).get('movimentacoes', [])):
+            raise ValidationError('O histórico arquivado contém uma situação que exige conferência.')
+        if any(m.get('status') == 'Em Manutenção' for m in snap.get('filhos', {}).get('manutencoes', [])):
+            raise ValidationError('Este arquivo contém manutenção aberta e exige conferência antes da restauração.')
+        from services.categorias_ferramentas import tipo_para_restauracao
+        pai = {**pai, 'tipo': tipo_para_restauracao(conn, pai.get('tipo'))}
+        novo_id = pai.get('id')
+        if conn.execute("SELECT 1 FROM movimentacoes WHERE ferramenta_id=? "
+                        "AND (status IS NULL OR status NOT IN ('Concluída','Corrigida')) LIMIT 1",
+                        (novo_id,)).fetchone():
+            raise ValidationError('Há movimentação pendente ou incerta para esta ferramenta. Confira o histórico antes de restaurar.')
+        if conn.execute('SELECT 1 FROM ferramentas WHERE id=? OR (tipo=? AND numero_tipo=?)',
+                        (novo_id, pai.get('tipo'), pai.get('numero_tipo'))).fetchone():
+            raise ValidationError('Já existe uma ferramenta com esta identificação. O número pode ter sido reutilizado; o arquivo e seu histórico foram preservados na lixeira. Confira os cadastros antes de restaurar.')
+        for movimento in snap.get('filhos', {}).get('movimentacoes', []):
+            existente = conn.execute('SELECT ferramenta_id FROM movimentacoes WHERE id=?', (movimento.get('id'),)).fetchone()
+            if existente and existente['ferramenta_id'] != novo_id:
+                raise ValidationError('Conflito no histórico arquivado. A restauração exige conferência.')
+            if not existente:
+                if movimento.get('status') not in ('Concluída', 'Corrigida'):
+                    raise ValidationError('O histórico arquivado contém uma situação que exige conferência.')
+                registro = {**movimento, 'ferramenta_id': novo_id}
+                colunas = list(registro)
+                conn.execute(f"INSERT INTO movimentacoes ({','.join(_safe_ident(c) for c in colunas)}) VALUES ({','.join('?' for _ in colunas)})", [registro[c] for c in colunas])
+        pai = {**pai, 'versao': int(pai.get('versao', 0)) + 1}
+        cols = list(pai)
+        conn.execute(f"INSERT INTO ferramentas ({','.join(_safe_ident(c) for c in cols)}) VALUES ({','.join('?' for _ in cols)})", [pai[c] for c in cols])
+        conn.execute('UPDATE manutencoes SET ferramenta_id=? WHERE ferramenta_ref_id=? AND ferramenta_id IS NULL', (novo_id, novo_id))
+    elif r['tipo'] == 'obra':
+        from services.obras import restaurar_arquivo
+        novo_id = restaurar_arquivo(conn, snap, quem)
+    elif r['tipo'] == 'cliente':
+        from services.clientes import restaurar_arquivo
+        novo_id = restaurar_arquivo(conn, snap)
+    elif r['tipo'] == 'equipe':
+        from services.equipes import restaurar_arquivo
+        novo_id = restaurar_arquivo(conn, snap)
+    elif r['tipo'] == 'diario':
+        from services.diarios import restaurar_arquivo
+        novo_id = restaurar_arquivo(conn, snap)
+    elif r['tipo'] == 'setor':
+        from services.setores import restaurar_arquivo
+        novo_id = restaurar_arquivo(conn, snap, quem)
+    elif r['tipo'] == 'funcionario':
+        from services.funcionarios import restaurar_arquivo
+        novo_id = restaurar_arquivo(conn, snap, quem)
+    else:
         novo_id = _reinsert(conn, snap["_tabela"], snap["pai"])
-        for ftab, filhos in (snap.get("filhos") or {}).items():
-            fk = fk_por_tabela.get(ftab)
-            if not fk:
-                continue  # histórico (movimentações/manutenções) é arquivo-só: não re-insere
-            for filho in filhos:
-                d = dict(filho); d[fk] = novo_id
-                _reinsert(conn, ftab, d)
-        conn.execute("DELETE FROM lixeira WHERE id=?", (lix_id,))
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
+    for ftab, filhos in (snap.get("filhos") or {}).items():
+        fk = fk_por_tabela.get(ftab)
+        if not fk:
+            continue  # histórico (movimentações/manutenções) é arquivo-só: não re-insere
+        for filho in filhos:
+            d = dict(filho); d[fk] = novo_id
+            _reinsert(conn, ftab, d)
+    conn.execute("DELETE FROM lixeira WHERE id=?", (lix_id,))
     return (r["tipo"], novo_id)
 
 def descartar_lixeira(conn, lix_id):
@@ -3129,46 +2758,55 @@ def _cascade_ferramenta_refs(conn, id_):
     ``manutencoes.ferramenta_id`` vira NULL via ON DELETE SET NULL.
     """
     conn.execute("DELETE FROM componentes   WHERE ferramenta_id=?", (id_,))
-    conn.execute("DELETE FROM movimentacoes WHERE ferramenta_id=?", (id_,))
+    # Movimentações encerradas continuam consultáveis pelo identificador histórico.
 
 def delete_ferramenta(conn, id_, quem=""):
-    """Apaga ferramenta preservando seu histórico de manutenção. Admin-only.
-    Fail-loud: ValueError se id nao existe.
-    Retorna dict com contagens do que foi removido (audit + UX feedback)."""
-    snapshot = conn.execute("SELECT * FROM ferramentas WHERE id=?", (id_,)).fetchone()
-    if not snapshot:
-        raise ValueError(f"Ferramenta id={id_} nao existe.")
-    if conn.execute(
-        "SELECT 1 FROM manutencoes WHERE ferramenta_id=? "
-        "AND status='Em Manutenção' LIMIT 1", (id_,)
-    ).fetchone():
-        raise ValidationError(
-            "Conclua a manutenção aberta antes de excluir esta ferramenta."
-        )
-    rotulo = f"{snapshot['tipo']} {snapshot['numero_tipo']}"
-    # Arquiva ferramenta + componentes + histórico completo (movimentações/manutenções)
-    # na lixeira p/ preservar auditoria (quem levou/quando). Histórico é arquivo-só:
-    # restaurar_lixeira re-insere só componentes (movs/manut não voltam às tabelas vivas).
-    snap = _snapshot(conn, "ferramentas", "id=?", (id_,),
-                     children=[("componentes", "ferramenta_id"),
-                               ("manutencoes", "ferramenta_id"),
-                               ("movimentacoes", "ferramenta_id")])
-    if snap:
-        arquivar(conn, "ferramenta", id_, rotulo, snap, quem)
-    ref_counts = count_ferramenta_refs(conn, id_)
-    _cascade_ferramenta_refs(conn, id_)
-    conn.execute("DELETE FROM ferramentas WHERE id=?", (id_,))
-    conn.commit()
-    return {
-        'label':    rotulo,
-        'tipo':     snapshot['tipo'],
-        'removed':  {
-            'componentes': ref_counts['componentes'],
-            'manutencoes': 0,
-            'movimentacoes': ref_counts['movimentacoes'],
-        },
-        'preserved': {'manutencoes': ref_counts['manutencoes']},
-    }
+    """Arquiva uma ferramenta sem operações abertas, preservando os eventos."""
+    from services.transacoes import transacao
+    with transacao(conn):
+        snapshot = conn.execute("SELECT * FROM ferramentas WHERE id=?", (id_,)).fetchone()
+        if not snapshot:
+            raise ValueError(f"Ferramenta id={id_} nao existe.")
+        if conn.execute(
+            "SELECT 1 FROM manutencoes WHERE ferramenta_id=? "
+            "AND status='Em Manutenção' LIMIT 1", (id_,)
+        ).fetchone():
+            raise ValidationError(
+                "Conclua a manutenção aberta antes de excluir esta ferramenta."
+            )
+        if snapshot['status'] == 'Em Uso' or conn.execute(
+            "SELECT 1 FROM movimentacoes WHERE ferramenta_id=? AND status='Ativa'", (id_,)
+        ).fetchone():
+            raise ValidationError('Registre a devolução antes de excluir esta ferramenta.')
+        if snapshot['status'] == 'Manutenção':
+            raise ValidationError('Regularize a manutenção antes de excluir esta ferramenta.')
+        if conn.execute("SELECT 1 FROM movimentacoes WHERE ferramenta_id=? "
+                        "AND (status IS NULL OR status NOT IN ('Concluída','Corrigida')) LIMIT 1",
+                        (id_,)).fetchone():
+            raise ValidationError('Há movimentação com situação incerta. Regularize o histórico antes de excluir esta ferramenta.')
+        rotulo = f"{snapshot['tipo']} {snapshot['numero_tipo']}"
+        # Arquiva ferramenta + componentes + histórico completo (movimentações/manutenções)
+        # na lixeira p/ preservar auditoria (quem levou/quando). Histórico é arquivo-só:
+        # restaurar_lixeira re-insere só componentes (movs/manut não voltam às tabelas vivas).
+        snap = _snapshot(conn, "ferramentas", "id=?", (id_,),
+                         children=[("componentes", "ferramenta_id"),
+                                   ("manutencoes", "ferramenta_id"),
+                                   ("movimentacoes", "ferramenta_id")])
+        if snap:
+            arquivar(conn, "ferramenta", id_, rotulo, snap, quem)
+        ref_counts = count_ferramenta_refs(conn, id_)
+        _cascade_ferramenta_refs(conn, id_)
+        conn.execute("DELETE FROM ferramentas WHERE id=?", (id_,))
+        return {
+            'label':    rotulo,
+            'tipo':     snapshot['tipo'],
+            'removed':  {
+                'componentes': ref_counts['componentes'],
+                'manutencoes': 0,
+                'movimentacoes': 0,
+            },
+            'preserved': {'manutencoes': ref_counts['manutencoes'], 'movimentacoes': ref_counts['movimentacoes']},
+        }
 
 # ── DELETE ESTOQUE / KIT / OBRA ───────────────────────────────────
 def delete_estoque(conn, id_, quem=""):
@@ -3199,30 +2837,8 @@ def delete_kit(conn, id_, quem=""):
     conn.commit()
 
 def delete_obra(conn, id_, quem=""):
-    # Bloqueia excluir obra com material lançado (centro de custo): senão o histórico
-    # de custo some sem recuperação (restaurar da lixeira gera id novo, não relinka).
-    tem_custo = conn.execute(
-        "SELECT 1 FROM estoque_movimentos WHERE obra_id=? AND tipo='Saída' LIMIT 1", (id_,)
-    ).fetchone()
-    if tem_custo:
-        raise ValidationError("Esta obra possui material lançado (centro de custo) e não pode "
-                              "ser excluída. Conclua ou cancele a obra.")
-    # Bloqueia excluir obra com diário: diarios.obra_id não tem FK e get_diario/get_diarios
-    # usam INNER JOIN em obras — excluir a obra orfanizaria os diários (inclusive Aprovados,
-    # que são registro permanente), sumindo com eles da tela sem recuperação.
-    tem_diario = conn.execute(
-        "SELECT 1 FROM diarios WHERE obra_id=? LIMIT 1", (id_,)).fetchone()
-    if tem_diario:
-        raise ValidationError("Esta obra possui diários registrados e não pode ser excluída "
-                              "(o histórico dos diários seria perdido).")
-    snap = _snapshot(conn, "obras", "id=?", (id_,))
-    if snap:
-        arquivar(conn, "obra", id_, snap["pai"].get("nome", ""), snap, quem)
-    # Sem custo lançado: limpa ref órfã em pedidos (sem FK) + setores da obra, e exclui.
-    conn.execute("UPDATE pedidos SET obra_id=NULL WHERE obra_id=?", (id_,))
-    conn.execute("DELETE FROM obra_setores WHERE obra_id=?", (id_,))
-    conn.execute("DELETE FROM obras WHERE id=?", (id_,))
-    conn.commit()
+    from services.obras import excluir
+    return excluir(conn, id_, quem)
 
 # ── LISTAS SIMPLES (id + nome UNIQUE) ─────────────────────────────
 # Helpers genéricos para tabelas de catálogo (categorias, marcas, ...).
@@ -3261,42 +2877,14 @@ def get_usuarios_pendentes(conn):
     ).fetchall())
 
 def insert_usuario_pendente(conn, nome, username, senha):
-    # check username not taken
-    existe = conn.execute("SELECT id FROM usuarios WHERE username=?", (username.lower().strip(),)).fetchone()
-    pendente = conn.execute("SELECT id FROM usuarios_pendentes WHERE username=?", (username.lower().strip(),)).fetchone()
-    if existe or pendente:
-        return False, "Nome de usuário já está em uso ou aguardando aprovação."
-    h, s = _hash_pwd(senha)
-    conn.execute(
-        "INSERT INTO usuarios_pendentes (nome, username, senha_hash, salt, created_at) VALUES (?,?,?,?,?)",
-        (nome.strip(), username.lower().strip(), h, s, _now())
-    )
-    conn.commit()
-    return True, ""
+    from services.usuarios import solicitar_acesso
+    return solicitar_acesso(conn, nome, username, senha)
 
-def aprovar_usuario_pendente(conn, pendente_id):
-    p = conn.execute("SELECT * FROM usuarios_pendentes WHERE id=?", (pendente_id,)).fetchone()
-    if not p: return False
-    p = dict(p)
-    # Check username not already taken (race condition guard)
-    existe = conn.execute("SELECT id FROM usuarios WHERE username=?", (p["username"],)).fetchone()
-    if existe:
-        conn.execute("DELETE FROM usuarios_pendentes WHERE id=?", (pendente_id,))
-        conn.commit()
-        return False
-    conn.execute(
-        "INSERT INTO usuarios (username,nome,senha_hash,salt,role,ativo,"
-        "perm_ferramentas,perm_movimentacoes,perm_kits,perm_estoque,"
-        "perm_obras,perm_funcionarios,perm_relatorios,perm_configuracoes,perm_cadastros,created_at)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        # Mínimo privilégio: conta nasce SEM permissões — o admin concede o que for
-        # preciso editando o usuário. (Antes nascia com quase tudo, sem o admin escolher.)
-        (p["username"], p["nome"], p["senha_hash"], p["salt"], "user", 1,
-         0, 0, 0, 0, 0, 0, 0, 0, 0, _now())
-    )
-    conn.execute("DELETE FROM usuarios_pendentes WHERE id=?", (pendente_id,))
-    conn.commit()
-    return True
+
+def aprovar_usuario_pendente(conn, pendente_id, quem=""):
+    from services.usuarios import aprovar_pendente
+    return aprovar_pendente(conn, pendente_id, quem)
+
 
 def rejeitar_usuario_pendente(conn, pendente_id):
     conn.execute("DELETE FROM usuarios_pendentes WHERE id=?", (pendente_id,))
@@ -3328,40 +2916,16 @@ def get_pedido(conn, id_):
     pedido['itens'] = rows_to_dict(conn.execute(
         "SELECT * FROM pedido_itens WHERE pedido_id=? ORDER BY id", (id_,)
     ).fetchall())
+    pedido['movimentos'] = rows_to_dict(conn.execute(
+        "SELECT * FROM estoque_movimentos WHERE pedido_id=? ORDER BY id", (id_,)
+    ).fetchall())
     return pedido
 
-def criar_pedido(conn, solicitante, funcionario_id, obra, observacoes, itens, criado_por, obra_id=None):
-    if not (solicitante or "").strip():
-        raise CampoObrigatorioError("solicitante")
-    if not itens:
-        raise ValidationError("Pedido deve ter pelo menos um item.")
-    for idx, item in enumerate(itens):
-        if not (item.get("nome") or "").strip():
-            raise CampoObrigatorioError(f"itens[{idx}].nome")
-        try:
-            qtd = float(item.get("quantidade", 1))
-        except (TypeError, ValueError):
-            raise ValidationError(f"Quantidade inválida no item {idx + 1}.")
-        if not math.isfinite(qtd) or qtd <= 0 or qtd > 1_000_000:
-            raise ValidationError(
-                f"Quantidade do item {idx + 1} deve ser maior que zero e até 1.000.000."
-            )
-        item["quantidade"] = qtd
-    cur = conn.execute(
-        "INSERT INTO pedidos (solicitante, funcionario_id, obra, obra_id, observacoes, criado_por)"
-        " VALUES (?,?,?,?,?,?)",
-        (solicitante, funcionario_id or None, obra, obra_id or None, observacoes, criado_por)
-    )
-    pedido_id = cur.lastrowid
-    for item in itens:
-        conn.execute(
-            "INSERT INTO pedido_itens (pedido_id, tipo, item_id, item_nome, quantidade, unidade)"
-            " VALUES (?,?,?,?,?,?)",
-            (pedido_id, item.get('tipo', 'outro'), item.get('item_id') or None,
-             item['nome'], item.get('quantidade', 1), item.get('unidade', 'UN'))
-        )
-    conn.commit()
-    return pedido_id
+def criar_pedido(conn, solicitante, funcionario_id, obra, observacoes, itens, criado_por, obra_id=None, chave=None):
+    from services.pedidos import criar
+    return criar(conn, solicitante, funcionario_id, obra, observacoes, itens, criado_por,
+                 obra_id=obra_id, chave=chave)
+
 
 def pedido_iniciar_separacao(conn, id_):
     """Pendente -> 'Em Separação' de forma atômica (UPDATE condicional, anti-TOCTOU/
@@ -3373,106 +2937,30 @@ def pedido_iniciar_separacao(conn, id_):
 
 _PEDIDO_ITEM_STATUS_VALIDOS = {"Atendido", "Parcial", "Falta"}
 
-def confirmar_itens_pedido(conn, pedido_id, confirmacoes):
-    """
-    confirmacoes: lista de dicts {item_id, status_item, quantidade_atendida, motivo_falta}
-    Determina automaticamente o status final do pedido.
-    Levanta StatusInvalidoError se status_item fora do enum permitido.
-    """
-    # SEC-20: só conclui pedido em aberto — não ressuscita Concluído/Cancelado
-    # nem reescreve histórico.
-    atual = conn.execute("SELECT status FROM pedidos WHERE id=?", (pedido_id,)).fetchone()
-    if not atual:
-        raise ValidationError("Pedido não encontrado.")
-    if atual["status"] not in ("Pendente", "Em Separação"):
-        raise ValidationError(f"Pedido não pode ser concluído (status atual: {atual['status']}).")
-    itens_pedido = conn.execute(
-        "SELECT id, quantidade FROM pedido_itens WHERE pedido_id=? ORDER BY id",
-        (pedido_id,),
-    ).fetchall()
-    esperados = {row["id"]: float(row["quantidade"]) for row in itens_pedido}
-    recebidos = [c.get("item_id") for c in confirmacoes]
-    if len(recebidos) != len(set(recebidos)) or set(recebidos) != set(esperados):
-        raise ValidationError("A confirmação deve incluir todos os itens do pedido uma única vez.")
+def confirmar_itens_pedido(conn, pedido_id, confirmacoes, usuario="Sistema", chave=None,
+                           obra_id=None, funcionario_id=None):
+    from services.pedidos import concluir
+    return concluir(conn, pedido_id, confirmacoes, usuario=usuario, chave=chave,
+                    obra_id=obra_id, funcionario_id=funcionario_id)
 
-    # Valida e normaliza TODOS os itens antes de mudar qualquer linha.
-    normalizadas = []
-    for c in confirmacoes:
-        st = c.get('status_item')
-        if st not in _PEDIDO_ITEM_STATUS_VALIDOS:
-            raise StatusInvalidoError("status_item", st, _PEDIDO_ITEM_STATUS_VALIDOS)
-        solicitada = esperados[c["item_id"]]
-        if not math.isfinite(solicitada) or solicitada <= 0:
-            raise ValidationError(f"Quantidade solicitada inválida no item {c['item_id']}.")
-        raw_qtd = c.get("quantidade_atendida")
-        if raw_qtd in (None, ""):
-            if st == "Parcial":
-                raise ValidationError("Informe a quantidade entregue para itens parciais.")
-            qtd = solicitada if st == "Atendido" else 0.0
-        else:
-            try:
-                qtd = float(raw_qtd)
-            except (TypeError, ValueError):
-                raise ValidationError(f"Quantidade entregue inválida no item {c['item_id']}.")
-        if not math.isfinite(qtd) or qtd < 0 or qtd > solicitada:
-            raise ValidationError(
-                f"Quantidade entregue do item {c['item_id']} deve ficar entre 0 e {solicitada:g}."
-            )
-        if st == "Atendido" and qtd != solicitada:
-            raise ValidationError("Item atendido deve ter a quantidade solicitada integralmente.")
-        if st == "Falta" and qtd != 0:
-            raise ValidationError("Item marcado como falta deve ter quantidade entregue igual a zero.")
-        if st == "Parcial" and not (0 <= qtd < solicitada):
-            raise ValidationError("Item parcial deve ter quantidade menor que a solicitada.")
-        normalizadas.append({**c, "quantidade_atendida": qtd})
-    try:
-        for c in normalizadas:
-            conn.execute(
-                "UPDATE pedido_itens SET status_item=?, quantidade_atendida=?, motivo_falta=?"
-                " WHERE id=? AND pedido_id=?",
-                (c['status_item'],
-                 # qtd_atendida: 0.0 (entregou zero) deve gravar 0, não NULL — o
-                 # route já passa 0.0 ou None. NÃO usar `or None` (falsy-zero).
-                 c.get('quantidade_atendida'),
-                 c.get('motivo_falta') or None,
-                 c['item_id'], pedido_id)
-            )
-        statuses = [r[0] for r in conn.execute(
-            "SELECT status_item FROM pedido_itens WHERE pedido_id=?", (pedido_id,)
-        ).fetchall()]
-        if not statuses or all(s == 'Atendido' for s in statuses):
-            final = 'Concluído'
-        elif all(s == 'Falta' for s in statuses):
-            final = 'Não Atendido'
-        else:
-            final = 'Concluído c/ Faltas'
-        # Transição condicional atômica: se o status mudou no meio, aborta.
-        _update_status_condicional(
-            conn,
-            "UPDATE pedidos SET status=?, data_conclusao=date('now','localtime') "
-            "WHERE id=? AND status IN ('Pendente','Em Separação')",
-            (final, pedido_id),
-            "Pedido mudou de status durante a conclusão."
-        )
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    return final
 
 def cancelar_pedido(conn, id_):
-    conn.execute("UPDATE pedidos SET status='Cancelado' WHERE id=?", (id_,))
-    conn.commit()
+    from services.pedidos import cancelar
+    return cancelar(conn, id_)
+
 
 def delete_pedido(conn, id_, quem=""):
-    snap = _snapshot(conn, "pedidos", "id=?", (id_,),
-                     children=[("pedido_itens", "pedido_id")])
-    if snap:
-        rot = f"#{id_} — {snap['pai'].get('solicitante', '')}"
-        arquivar(conn, "pedido", id_, rot, snap, quem)
-    conn.execute("DELETE FROM pedido_itens WHERE pedido_id=?", (id_,))
-    conn.execute("DELETE FROM pedidos WHERE id=?", (id_,))
-    conn.commit()
+    from services.transacoes import transacao
+    with transacao(conn):
+        if conn.execute('SELECT 1 FROM estoque_movimentos WHERE pedido_id=? LIMIT 1', (id_,)).fetchone():
+            raise ValidationError('Este pedido possui baixas de estoque e deve permanecer no histórico.')
+        snap = _snapshot(conn, "pedidos", "id=?", (id_,),
+                         children=[("pedido_itens", "pedido_id")])
+        if snap:
+            rot = f"#{id_}: {snap['pai'].get('solicitante', '')}"
+            arquivar(conn, "pedido", id_, rot, snap, quem)
+        conn.execute("DELETE FROM pedido_itens WHERE pedido_id=?", (id_,))
+        conn.execute("DELETE FROM pedidos WHERE id=?", (id_,))
 
 # ═══════════════════════════════════════════════════════════════════
 # DIÁRIO DE OBRAS — clientes, equipes, setores, diários (2026-07-01)
@@ -3489,40 +2977,19 @@ def get_cliente(conn, id_):
     r = conn.execute("SELECT * FROM clientes WHERE id=?", (id_,)).fetchone()
     return dict(r) if r else None
 
-def insert_cliente(conn, d):
-    nome = (d.get("nome") or "").strip()
-    if not nome:
-        raise ValidationError("Nome do cliente é obrigatório.")
-    cur = conn.execute(
-        "INSERT INTO clientes (nome, cnpj_cpf, contato, telefone, email, observacoes, ativo)"
-        " VALUES (?,?,?,?,?,?,?)",
-        (nome, d.get("cnpj_cpf", ""), d.get("contato", ""), d.get("telefone", ""),
-         d.get("email", ""), d.get("observacoes", ""), 1))
-    conn.commit()
-    return cur.lastrowid
+def insert_cliente(conn, d, *, chave=None):
+    from services.clientes import criar
+    return criar(conn, d, chave=chave)
 
-def update_cliente(conn, id_, d):
-    nome = (d.get("nome") or "").strip()
-    if not nome:
-        raise ValidationError("Nome do cliente é obrigatório.")
-    conn.execute(
-        "UPDATE clientes SET nome=?, cnpj_cpf=?, contato=?, telefone=?, email=?,"
-        " observacoes=?, ativo=? WHERE id=?",
-        (nome, d.get("cnpj_cpf", ""), d.get("contato", ""), d.get("telefone", ""),
-         d.get("email", ""), d.get("observacoes", ""),
-         1 if d.get("ativo") in (1, "1", "on", True) else 0, id_))
-    conn.commit()
+
+def update_cliente(conn, id_, d, *, versao=None):
+    from services.clientes import editar
+    return editar(conn, id_, d, versao=versao)
+
 
 def delete_cliente(conn, id_, quem=""):
-    # Bloqueia excluir cliente vinculado a obra (histórico do centro de custo).
-    em_uso = conn.execute("SELECT 1 FROM obras WHERE cliente_id=? LIMIT 1", (id_,)).fetchone()
-    if em_uso:
-        raise ValidationError("Cliente vinculado a obra — desative em vez de excluir.")
-    snap = _snapshot(conn, "clientes", "id=?", (id_,))
-    if snap:
-        arquivar(conn, "cliente", id_, snap["pai"].get("nome", ""), snap, quem)
-    conn.execute("DELETE FROM clientes WHERE id=?", (id_,))
-    conn.commit()
+    from services.clientes import excluir
+    return excluir(conn, id_, quem)
 
 # ── EQUIPES ───────────────────────────────────────────────────────
 def get_equipes(conn, somente_ativas=False):
@@ -3542,91 +3009,42 @@ def get_equipe(conn, id_):
     eq = dict(r)
     eq["membros"] = rows_to_dict(conn.execute(
         "SELECT m.*, f.nome, f.funcao FROM equipe_membros m"
-        " JOIN funcionarios f ON f.id=m.funcionario_id"
+        " LEFT JOIN funcionarios f ON f.id=m.funcionario_id"
         " WHERE m.equipe_id=? AND m.ativo=1 ORDER BY f.nome", (id_,)).fetchall())
     return eq
 
-def insert_equipe(conn, d, membros_ids=None):
-    nome = (d.get("nome") or "").strip()
-    if not nome:
-        raise ValidationError("Nome da equipe é obrigatório.")
-    cur = conn.execute(
-        "INSERT INTO equipes (nome, encarregado_id, observacoes, ativo) VALUES (?,?,?,1)",
-        (nome, d.get("encarregado_id") or None, d.get("observacoes", "")))
-    eq_id = cur.lastrowid
-    for fid in (membros_ids or []):
-        conn.execute("INSERT INTO equipe_membros (equipe_id, funcionario_id) VALUES (?,?)",
-                     (eq_id, fid))
-    conn.commit()
-    return eq_id
+def insert_equipe(conn, d, membros_ids=None, *, chave=None):
+    from services.equipes import criar
+    return criar(conn, d, membros_ids, chave=chave)
 
-def update_equipe(conn, id_, d, membros_ids=None):
-    nome = (d.get("nome") or "").strip()
-    if not nome:
-        raise ValidationError("Nome da equipe é obrigatório.")
-    conn.execute(
-        "UPDATE equipes SET nome=?, encarregado_id=?, observacoes=?, ativo=? WHERE id=?",
-        (nome, d.get("encarregado_id") or None, d.get("observacoes", ""),
-         1 if d.get("ativo") in (1, "1", "on", True) else 0, id_))
-    if membros_ids is not None:
-        # Substitui a composição (soft: desativa ausentes, reativa/insere presentes).
-        conn.execute("UPDATE equipe_membros SET ativo=0 WHERE equipe_id=?", (id_,))
-        for fid in membros_ids:
-            r = conn.execute(
-                "SELECT id FROM equipe_membros WHERE equipe_id=? AND funcionario_id=?",
-                (id_, fid)).fetchone()
-            if r:
-                conn.execute("UPDATE equipe_membros SET ativo=1 WHERE id=?", (r["id"],))
-            else:
-                conn.execute(
-                    "INSERT INTO equipe_membros (equipe_id, funcionario_id) VALUES (?,?)",
-                    (id_, fid))
-    conn.commit()
+
+def update_equipe(conn, id_, d, membros_ids=None, *, versao=None):
+    from services.equipes import editar
+    return editar(conn, id_, d, membros_ids, versao=versao)
+
 
 def delete_equipe(conn, id_, quem=""):
-    em_uso = conn.execute(
-        "SELECT 1 FROM diarios WHERE equipe_id=? "
-        "UNION ALL SELECT 1 FROM obras WHERE equipe_id=? LIMIT 1", (id_, id_)).fetchone()
-    if em_uso:
-        raise ValidationError("Equipe vinculada a diário ou obra — desative em vez de excluir.")
-    snap = _snapshot(conn, "equipes", "id=?", (id_,),
-                     children=[("equipe_membros", "equipe_id")])
-    if snap:
-        arquivar(conn, "equipe", id_, snap["pai"].get("nome", ""), snap, quem)
-    conn.execute("DELETE FROM equipe_membros WHERE equipe_id=?", (id_,))
-    conn.execute("DELETE FROM equipes WHERE id=?", (id_,))
-    conn.commit()
+    from services.equipes import excluir
+    return excluir(conn, id_, quem)
 
 # ── SETORES DA OBRA ───────────────────────────────────────────────
 def get_setores_obra(conn, obra_id):
     return rows_to_dict(conn.execute(
         "SELECT * FROM obra_setores WHERE obra_id=? ORDER BY nome", (obra_id,)).fetchall())
 
-def insert_setor(conn, obra_id, d):
-    nome = (d.get("nome") or "").strip()
-    if not nome:
-        raise ValidationError("Nome do setor é obrigatório.")
-    cur = conn.execute(
-        "INSERT INTO obra_setores (obra_id, nome, descricao, status) VALUES (?,?,?,?)",
-        (obra_id, nome, d.get("descricao", ""), d.get("status", "Liberado")))
-    conn.commit()
-    return cur.lastrowid
+def insert_setor(conn, obra_id, d, *, chave=None, quem=''):
+    from services.setores import criar
+    return criar(conn, obra_id, d, chave=chave, quem=quem)
 
-def delete_setor(conn, id_):
-    em_uso = conn.execute("SELECT 1 FROM diarios WHERE setor_id=? LIMIT 1", (id_,)).fetchone()
-    if em_uso:
-        raise ValidationError("Setor usado em diário — não pode ser excluído.")
-    conn.execute("DELETE FROM obra_setores WHERE id=?", (id_,))
-    conn.commit()
+
+def delete_setor(conn, id_, quem='', *, versao=None, chave=None):
+    from services.setores import excluir
+    return excluir(conn, id_, quem, versao=versao, chave=chave)
 
 # ── DIÁRIOS ───────────────────────────────────────────────────────
 def _next_diario_num(conn):
-    year = datetime.datetime.now().year
-    r = conn.execute(
-        "SELECT MAX(CAST(SUBSTR(numero, ?) AS INTEGER)) FROM diarios WHERE numero LIKE ?",
-        (len(f"DIA-{year}-") + 1, f"DIA-{year}-%")).fetchone()
-    n = (r[0] or 0) + 1
-    return f"DIA-{year}-{n:04d}"
+    from services.diarios import reservar_numero
+    return reservar_numero(conn)
 
 _DIARIO_CAMPOS = (
     "obra_id", "setor_id", "equipe_id", "equipe_nome", "data", "hora_inicio",
@@ -3636,63 +3054,24 @@ _DIARIO_CAMPOS = (
 )
 
 def _diario_row_vals(d):
-    """Normaliza o dict do form para os campos da tabela (flags viram int)."""
-    def flag(k):
-        v = d.get(k)
-        if v is None or v == "":
-            return None
-        return 1 if v in (1, "1", "on", "sim", "Sim", True) else 0
-    return {
-        "obra_id": int(d["obra_id"]),
-        "setor_id": int(d["setor_id"]) if d.get("setor_id") else None,
-        "equipe_id": int(d["equipe_id"]) if d.get("equipe_id") else None,
-        "equipe_nome": (d.get("equipe_nome") or "").strip(),
-        "data": (d.get("data") or "").strip(),
-        "hora_inicio": d.get("hora_inicio", ""), "hora_fim": d.get("hora_fim", ""),
-        "clima": d.get("clima", ""), "status_area": d.get("status_area", "Liberada"),
-        "resumo": d.get("resumo", ""), "equipamentos": d.get("equipamentos", ""),
-        "dds": flag("dds"), "dds_tema": d.get("dds_tema", ""),
-        "epis": flag("epis"),
-        "area_isolada": flag("area_isolada") or 0,
-        "trabalho_altura": flag("trabalho_altura") or 0,
-        "plataforma": flag("plataforma") or 0,
-        "andaime": flag("andaime") or 0,
-        "escada": flag("escada") or 0,
-        "houve_incidente": flag("houve_incidente") or 0,
-        "obs_seguranca": d.get("obs_seguranca", ""),
-        "sem_pendencias": flag("sem_pendencias") or 0,
-    }
+    from services.diarios import normalizar_cabecalho
+    return normalizar_cabecalho(d)
 
-def create_diario(conn, d, responsavel):
-    """Cria diário em Rascunho. Exige só obra + data (o resto valida no enviar)."""
-    if not d.get("obra_id"):
-        raise ValidationError("Selecione a obra.")
-    if not (d.get("data") or "").strip():
-        raise ValidationError("Informe a data do diário.")
-    vals = _diario_row_vals(d)
-    # Snapshot do nome da equipe (relatório sobrevive a renomeações futuras).
-    if vals["equipe_id"] and not vals["equipe_nome"]:
-        r = conn.execute("SELECT nome FROM equipes WHERE id=?", (vals["equipe_id"],)).fetchone()
-        vals["equipe_nome"] = r["nome"] if r else ""
-    # Retry em colisão de numero (UNIQUE) — mesmo padrão de documentos_retirada.
-    for tentativa in range(3):
-        num = _next_diario_num(conn)
-        try:
-            cur = conn.execute(
-                "INSERT INTO diarios (numero," + ",".join(_DIARIO_CAMPOS) +
-                ",status,responsavel,criado_em,atualizado_em)"
-                " VALUES (" + ",".join("?" * (len(_DIARIO_CAMPOS) + 1)) + ",'Rascunho',?,?,?)",
-                (num, *[vals[c] for c in _DIARIO_CAMPOS], responsavel, _now(), _now()))
-            conn.commit()
-            return cur.lastrowid
-        except sqlite3.IntegrityError:
-            if tentativa == 2:
-                raise
-    return None
 
-def update_diario(conn, id_, d):
+def create_diario(conn, d, responsavel, *, commit=True):
+    from services.diarios import criar
+    return criar(conn, d, responsavel, commit=commit)
+
+
+def update_diario(conn, id_, d, *, commit=True):
+    from services.transacoes import transacao
+    with transacao(conn, commit=commit):
+        return _update_diario(conn, id_, d)
+
+
+def _update_diario(conn, id_, d):
     """Atualiza cabeçalho. Só Rascunho/Correção são editáveis."""
-    atual = conn.execute("SELECT status FROM diarios WHERE id=?", (id_,)).fetchone()
+    atual = conn.execute("SELECT * FROM diarios WHERE id=?", (id_,)).fetchone()
     if not atual:
         raise ValidationError("Diário não encontrado.")
     if atual["status"] not in ("Rascunho", "Correção"):
@@ -3701,15 +3080,19 @@ def update_diario(conn, id_, d):
     if not d.get("obra_id"):
         raise ValidationError("Selecione a obra.")
     vals = _diario_row_vals(d)
-    if vals["equipe_id"] and not vals["equipe_nome"]:
-        r = conn.execute("SELECT nome FROM equipes WHERE id=?", (vals["equipe_id"],)).fetchone()
-        vals["equipe_nome"] = r["nome"] if r else ""
+    from services.diarios import conferir_vinculos
+    conferir_vinculos(conn, vals, atual)
     sets = ",".join(f"{c}=?" for c in _DIARIO_CAMPOS)
     conn.execute(f"UPDATE diarios SET {sets}, atualizado_em=? WHERE id=?",
                  (*[vals[c] for c in _DIARIO_CAMPOS], _now(), id_))
-    conn.commit()
 
-def replace_diario_filhos(conn, diario_id, servicos, efetivo, materiais, pendencias):
+def replace_diario_filhos(conn, diario_id, servicos, efetivo, materiais, pendencias, *, commit=True):
+    from services.transacoes import transacao
+    with transacao(conn, commit=commit):
+        return _replace_diario_filhos(conn, diario_id, servicos, efetivo, materiais, pendencias)
+
+
+def _replace_diario_filhos(conn, diario_id, servicos, efetivo, materiais, pendencias):
     """Substitui as listas-filhas do diário (edição = regrava tudo, atômico).
     Mesma regra do update: só Rascunho/Correção."""
     atual = conn.execute("SELECT status FROM diarios WHERE id=?", (diario_id,)).fetchone()
@@ -3717,6 +3100,9 @@ def replace_diario_filhos(conn, diario_id, servicos, efetivo, materiais, pendenc
         raise ValidationError("Diário não encontrado.")
     if atual["status"] not in ("Rascunho", "Correção"):
         raise ValidationError("Diário enviado/aprovado não pode ser editado.")
+    from services.diarios import normalizar_itens, conferir_efetivo
+    servicos, efetivo, materiais, pendencias = normalizar_itens(servicos, efetivo, materiais, pendencias)
+    conferir_efetivo(conn, diario_id, efetivo)
     conn.execute("DELETE FROM diario_servicos WHERE diario_id=?", (diario_id,))
     conn.execute("DELETE FROM diario_efetivo WHERE diario_id=?", (diario_id,))
     conn.execute("DELETE FROM diario_materiais WHERE diario_id=?", (diario_id,))
@@ -3724,13 +3110,8 @@ def replace_diario_filhos(conn, diario_id, servicos, efetivo, materiais, pendenc
     for s in servicos:
         if not (s.get("descricao") or "").strip():
             continue
-        # percentual: coage a número REAL (0–100) ou NULL. Nunca grava texto —
-        # senão o PDF quebra ao formatar (:.0f num str). Defesa no servidor.
-        try:
-            pct = float(str(s.get("percentual")).replace(",", "."))
-            pct = max(0.0, min(100.0, pct))
-        except (TypeError, ValueError):
-            pct = None
+        from services.diarios import percentual_servico
+        pct = percentual_servico(s.get('percentual'))
         conn.execute(
             "INSERT INTO diario_servicos (diario_id, descricao, local_especifico,"
             " percentual, observacoes) VALUES (?,?,?,?,?)",
@@ -3762,7 +3143,6 @@ def replace_diario_filhos(conn, diario_id, servicos, efetivo, materiais, pendenc
             (diario_id, p.get("tipo", "Outro"), p["descricao"].strip(),
              p.get("responsavel", ""), p.get("prazo", ""), p.get("status", "Aberta")))
     conn.execute("UPDATE diarios SET atualizado_em=? WHERE id=?", (_now(), diario_id))
-    conn.commit()
 
 def get_diario(conn, id_):
     r = conn.execute(
@@ -3851,84 +3231,84 @@ def validar_envio_diario(conn, id_):
         faltas.append("Pelo menos 1 foto anexada")
     return faltas
 
-def enviar_diario(conn, id_):
-    faltas = validar_envio_diario(conn, id_)
-    if faltas:
-        raise ValidationError("Não é possível enviar. Falta: " + "; ".join(faltas))
-    cur = conn.execute(
-        "UPDATE diarios SET status='Enviado', atualizado_em=? WHERE id=?"
-        " AND status IN ('Rascunho','Correção')", (_now(), id_))
-    if cur.rowcount != 1:
-        conn.rollback()
-        raise ValidationError("Diário não está em estado enviável (já enviado/aprovado?).")
-    conn.commit()
+def enviar_diario(conn, id_, *, quem='', versao=None, chave=None):
+    from services.diarios import transicionar
+    return transicionar(conn, id_, 'Enviar', quem, versao=versao, chave=chave)
 
-def aprovar_diario(conn, id_, quem, obs=""):
-    cur = conn.execute(
-        "UPDATE diarios SET status='Aprovado', aprovado_por=?, data_aprovacao=?,"
-        " obs_revisao=?, atualizado_em=? WHERE id=? AND status='Enviado'",
-        (quem, _now(), obs, _now(), id_))
-    if cur.rowcount != 1:
-        conn.rollback()
-        raise ValidationError("Só diário Enviado pode ser aprovado.")
-    conn.commit()
 
-def pedir_correcao_diario(conn, id_, quem, obs=""):
-    cur = conn.execute(
-        "UPDATE diarios SET status='Correção', obs_revisao=?, atualizado_em=?"
-        " WHERE id=? AND status='Enviado'",
-        ((quem + ": " + obs).strip(": "), _now(), id_))
-    if cur.rowcount != 1:
-        conn.rollback()
-        raise ValidationError("Só diário Enviado pode voltar para correção.")
-    conn.commit()
+def aprovar_diario(conn, id_, quem, obs="", *, versao=None, chave=None):
+    from services.diarios import transicionar
+    return transicionar(conn, id_, 'Aprovar', quem, obs, versao=versao, chave=chave)
 
-def duplicar_diario(conn, id_, responsavel):
+
+def pedir_correcao_diario(conn, id_, quem, obs="", *, versao=None, chave=None):
+    from services.diarios import transicionar
+    return transicionar(conn, id_, 'Pedir correção', quem, obs, versao=versao, chave=chave)
+
+
+def duplicar_diario(conn, id_, responsavel, *, versao=None, chave=None):
+    from services.diarios import duplicar
+    return duplicar(conn, id_, responsavel, versao=versao, chave=chave)
+
+
+def _duplicar_diario(conn, id_, responsavel):
     """Duplica diário como novo Rascunho: data de hoje, SEM fotos e SEM
     pendências (são do dia) — conteúdo vem como base editável."""
     d = get_diario(conn, id_)
     if not d:
         raise ValidationError("Diário não encontrado.")
     form = {c: d.get(c) for c in _DIARIO_CAMPOS}
-    form["data"] = datetime.date.today().isoformat()
-    novo_id = create_diario(conn, form, responsavel)
+    form["data"] = hoje_br().isoformat()
+    # Conferências e condições do dia anterior precisam ser preenchidas novamente.
+    for campo in ('hora_inicio','hora_fim','clima','dds_tema','obs_seguranca'):
+        form[campo] = ''
+    for campo in ('dds','epis'):
+        form[campo] = None
+    for campo in ('area_isolada','trabalho_altura','plataforma','andaime','escada','houve_incidente','sem_pendencias'):
+        form[campo] = 0
+    efetivo = []
+    for e in d['efetivo']:
+        nome = e['nome']
+        if e.get('funcionario_id'):
+            cadastro = conn.execute('SELECT nome,status FROM funcionarios WHERE id=?',
+                                    (e['funcionario_id'],)).fetchone()
+            if not cadastro or cadastro['status'] != 'Ativo':
+                raise ValidationError('O diário contém funcionário ausente ou inativo. Crie um novo diário e confira o efetivo atual.')
+            nome = cadastro['nome']
+        efetivo.append({'funcionario_id':e.get('funcionario_id'),'nome':nome,
+                        'funcao':e.get('funcao_dia',''),'hora_inicio':'','hora_fim':'',
+                        'obs':e.get('observacoes','')})
+    novo_id = create_diario(conn, form, responsavel, commit=False)
     replace_diario_filhos(
         conn, novo_id,
         [{"descricao": s["descricao"], "local": s.get("local_especifico", ""),
           "percentual": s.get("percentual"), "obs": s.get("observacoes", "")}
          for s in d["servicos"]],
-        [{"funcionario_id": e.get("funcionario_id"), "nome": e["nome"],
-          "funcao": e.get("funcao_dia", ""), "hora_inicio": e.get("hora_inicio", ""),
-          "hora_fim": e.get("hora_fim", ""), "obs": e.get("observacoes", "")}
-         for e in d["efetivo"]],
+        efetivo,
         [{"material": m["material"], "quantidade": m.get("quantidade", ""),
           "unidade": m.get("unidade", ""), "cor": m.get("cor", ""),
           "obs": m.get("observacoes", "")} for m in d["materiais"]],
-        [])
+        [], commit=False)
     return novo_id
 
-def delete_diario(conn, id_, quem=""):
-    atual = conn.execute("SELECT status, numero FROM diarios WHERE id=?", (id_,)).fetchone()
-    if not atual:
-        raise ValidationError("Diário não encontrado.")
-    if atual["status"] == "Aprovado":
-        raise ValidationError("Diário aprovado não pode ser excluído (registro da obra).")
-    snap = _snapshot(conn, "diarios", "id=?", (id_,),
-                     children=[("diario_servicos", "diario_id"),
-                               ("diario_efetivo", "diario_id"),
-                               ("diario_materiais", "diario_id"),
-                               ("diario_pendencias", "diario_id"),
-                               ("diario_fotos", "diario_id")])
-    if snap:
-        arquivar(conn, "diario", id_, atual["numero"] or ("#" + str(id_)), snap, quem)
-    for t in ("diario_servicos", "diario_efetivo", "diario_materiais",
-              "diario_pendencias", "diario_fotos"):
-        conn.execute(f"DELETE FROM {t} WHERE diario_id=?", (id_,))
-    conn.execute("DELETE FROM diarios WHERE id=?", (id_,))
-    conn.commit()
+def delete_diario(conn, id_, quem="", *, versao=None, chave=None):
+    from services.diarios import excluir
+    return excluir(conn, id_, quem, versao=versao, chave=chave)
 
 # ── FOTOS DO DIÁRIO ───────────────────────────────────────────────
-def add_diario_foto(conn, diario_id, arquivo, categoria, legenda, quem, max_fotos=8):
+def add_diario_foto(conn, diario_id, arquivo, categoria, legenda, quem, max_fotos=8, *, commit=True):
+    from services.transacoes import transacao
+    with transacao(conn, commit=commit):
+        return _add_diario_foto(conn, diario_id, arquivo, categoria, legenda, quem, max_fotos)
+
+
+def _add_diario_foto(conn, diario_id, arquivo, categoria, legenda, quem, max_fotos=8):
+    from constants import DIARIO_CATEGORIAS_FOTO
+    if categoria not in DIARIO_CATEGORIAS_FOTO:
+        raise ValidationError('Selecione uma categoria válida para a foto.')
+    legenda = str(legenda or '').strip()
+    if len(legenda) > 1000:
+        raise ValidationError('Use até 1.000 caracteres na legenda da foto.')
     atual = conn.execute("SELECT status FROM diarios WHERE id=?", (diario_id,)).fetchone()
     if not atual:
         raise ValidationError("Diário não encontrado.")
@@ -3947,10 +3327,26 @@ def add_diario_foto(conn, diario_id, arquivo, categoria, legenda, quem, max_foto
         "INSERT INTO diario_fotos (diario_id, arquivo, categoria, legenda, ordem,"
         " enviado_por, timestamp) VALUES (?,?,?,?,?,?,?)",
         (diario_id, arquivo, categoria, legenda, prox, quem, _now()))
-    conn.commit()
     return cur.lastrowid
 
-def delete_diario_foto(conn, foto_id):
+def delete_diario_foto(conn, foto_id, *, versao=None, chave=None, quem=''):
+    from services.transacoes import transacao, conferir_versao, resultado_anterior, confirmar_operacao
+    payload = ['excluir_foto_diario', foto_id, versao, quem]
+    with transacao(conn):
+        anterior = resultado_anterior(conn, chave, payload)
+        if anterior is not None:
+            return {**anterior, 'repetida': True}
+        diario = conn.execute('SELECT d.versao FROM diarios d JOIN diario_fotos f ON f.diario_id=d.id WHERE f.id=?',
+                              (foto_id,)).fetchone()
+        if diario is None:
+            return None
+        conferir_versao(diario['versao'], versao)
+        resultado = _delete_diario_foto(conn, foto_id)
+        confirmar_operacao(conn, chave, payload, resultado)
+        return resultado
+
+
+def _delete_diario_foto(conn, foto_id):
     r = conn.execute(
         "SELECT f.*, d.status FROM diario_fotos f JOIN diarios d ON d.id=f.diario_id"
         " WHERE f.id=?", (foto_id,)).fetchone()
@@ -3959,8 +3355,8 @@ def delete_diario_foto(conn, foto_id):
     if r["status"] not in ("Rascunho", "Correção"):
         raise ValidationError("Só diário em rascunho ou correção permite remover fotos.")
     conn.execute("DELETE FROM diario_fotos WHERE id=?", (foto_id,))
-    conn.commit()
-    return dict(r)
+    from services.fotos_diarios import arquivo_referenciado
+    return {**dict(r), 'preservar_arquivo':arquivo_referenciado(conn,r['arquivo'])}
 
 # ── RELATÓRIO / WHATSAPP ─────────────────────────────────────────
 def get_pendencias_abertas(conn, obra_id=None, limit=1000):
@@ -3976,23 +3372,21 @@ def get_pendencias_abertas(conn, obra_id=None, limit=1000):
 
 def diario_whatsapp_text(d):
     """Monta o texto pronto p/ WhatsApp a partir do dict de get_diario."""
-    def _br(iso):
-        try:
-            return datetime.date.fromisoformat((iso or "")[:10]).strftime("%d/%m/%Y")
-        except (ValueError, TypeError):
-            return iso or ""
+    from brasil import data_br
+    from services.relatorios_diarios import percentual_texto, ausencia_pendencias_texto
     cliente = d.get("cliente_nome") or d.get("obra_cliente_txt") or ""
     cab = d.get("obra_nome", "")
     if cliente:
         cab = f"{cliente} - {cab}" if cab else cliente
     linhas = [f"DIÁRIO DE OBRA - {cab}"
               + (f" | Equipe {d['equipe_nome']}" if d.get("equipe_nome") else ""),
-              "", "DATA:", _br(d.get("data")), "", "LOCAL:",
+              f"Situação: {d.get('status') or 'Não informada'}",
+              "", "DATA:", data_br(d.get("data")) or '', "", "LOCAL:",
               " / ".join(x for x in (cliente, d.get("obra_nome"), d.get("setor_nome")) if x),
               "", "SERVIÇOS EXECUTADOS:"]
     for s in d.get("servicos", []):
         loc = f" ({s['local_especifico']})" if s.get("local_especifico") else ""
-        linhas.append(f"- {s['descricao']}{loc}")
+        linhas.append(f"- {s['descricao']}{loc}{percentual_texto(s.get('percentual'))}")
     if d.get("materiais"):
         linhas += ["", "MATERIAIS / CORES UTILIZADAS:"]
         for m in d["materiais"]:
@@ -4023,9 +3417,10 @@ def diario_whatsapp_text(d):
     if d.get("pendencias"):
         for p in d["pendencias"]:
             tp = f" [{p['tipo']}]" if p.get("tipo") else ""
-            linhas.append(f"- {p['descricao']}{tp}")
+            prazo = f"; prazo: {data_br(p['prazo'])}" if p.get('prazo') else ''
+            linhas.append(f"- {p['descricao']}{tp}{prazo}")
     else:
-        linhas.append("- Sem pendências no dia.")
+        linhas.append('- '+ausencia_pendencias_texto(d))
     if d.get("fotos"):
         linhas += ["", "FOTOS ANEXADAS:"]
         for i, f in enumerate(d["fotos"], 1):

@@ -1,4 +1,4 @@
-"""routes — módulos de rotas Flask agrupados por domínio.
+"""routes. módulos de rotas Flask agrupados por domínio.
 
 Pattern: cada submódulo expõe `register(app)`. Não usa Flask Blueprints
 para preservar nomes de endpoint flat (templates fazem `url_for('ferramentas')`).

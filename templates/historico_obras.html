@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% block title %}Histórico de obras{% endblock %}
+{% block topbar_title %}Histórico de obras{% endblock %}
+{% block content %}
+<div class="ph">
+  <h1>Histórico de obras</h1>
+  <p>Alterações registradas a partir da implantação do histórico. Alterações anteriores não são reconstruídas.</p>
+</div>
+<div class="d-flex flex-wrap gap-2 mb-3">
+  {% if can_route('obras') %}<a class="btn btn-ob-outline" href="{{ url_for('obras') }}">Voltar às obras</a>{% endif %}
+  {% if obra %}{% if can_route('historico_obras') %}<a class="btn btn-ob-outline" href="{{ url_for('historico_obras') }}">Todas as obras</a>{% endif %}{% endif %}
+  {% if antes %}{% if can_route('historico_obras') %}<a class="btn btn-ob-outline" href="{{ url_for('historico_obras', obra=obra) }}">Mais recentes</a>{% endif %}{% endif %}
+</div>
+{% set campos = [('nome','Nome'),('cliente','Cliente'),('endereco','Endereço'),('status','Situação'),('data_inicio','Início'),('data_fim','Fim'),('valor','Valor'),('equipe','Equipe'),('observacoes','Observações'),('cliente_id','Identificação do cliente vinculado'),('equipe_id','Identificação da equipe vinculada')] %}
+{% for e in eventos %}
+<article class="tcard p-3 mb-3" style="overflow-wrap:anywhere">
+  <h2 class="h5">{{ e.acao }} · {{ e.depois.get('nome') or e.antes.get('nome') or 'Obra sem nome registrado' }}</h2>
+  <p>{{ e.criado_em|data_hora_br }} · {{ e.usuario or 'Autor não registrado' }} · Obra nº {{ e.obra_id }}</p>
+  <details>
+    <summary>Conferir alterações</summary>
+    {% for campo, rotulo in campos %}
+      {% if e.antes.get(campo) != e.depois.get(campo) %}
+      <div class="mt-3">
+        <strong>{{ rotulo }}</strong>
+        {% for titulo, estado in [('Antes',e.antes),('Depois',e.depois)] %}
+        <div><span>{{ titulo }}:</span>
+          {% set valor = estado.get(campo) %}
+          {% if valor is none or valor == '' %}Não registrado
+          {% elif campo == 'valor' %}{{ valor|brl }}
+          {% elif campo in ['data_inicio','data_fim'] %}{{ valor|data_br }}
+          {% else %}<span style="white-space:pre-wrap">{{ valor }}</span>{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    {% endfor %}
+    {% if e.antes == e.depois %}<p class="mt-3">Nenhuma alteração de dados registrada.</p>{% endif %}
+  </details>
+</article>
+{% else %}<p>Nenhum evento registrado para esta consulta.</p>{% endfor %}
+{% if tem_mais %}{% if can_route('historico_obras') %}<a class="btn btn-ob-outline" href="{{ url_for('historico_obras', obra=obra, antes=eventos[-1].id) }}">Eventos anteriores</a>{% endif %}{% endif %}
+{% endblock %}

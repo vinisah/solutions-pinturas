@@ -10,44 +10,51 @@
 <div class="form-card">
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if acao == 'Novo' %}<input type="hidden" name="operacao_token" value="{{ operacao_token }}">
+    {% else %}<input type="hidden" name="versao" value="{{ request.form.get('versao','') if request.method == 'POST' else item.versao }}">
+    <p><a href="{{ request.path }}">Reabrir dados atuais</a></p>{% endif %}
     <div class="row g-3">
+      <div class="ui-form-section"><h2>Dados do funcionário</h2></div>
+
       <div class="col-md-8">
-        <label class="form-label">Nome Completo *</label>
-        <input type="text" name="nome" class="form-control" placeholder="Nome do funcionário"
-               value="{{ item.nome if item else '' }}" required>
+        <label class="form-label" for="input-nome">Nome Completo *</label>
+        <input id="input-nome" type="text" name="nome" class="form-control" placeholder="Nome do funcionário"
+               value="{{ item.nome if item else '' }}" maxlength="200" required>
       </div>
       <div class="col-md-4">
-        <label class="form-label">Status</label>
-        <select name="status" class="form-select">
+        <label class="form-label" for="input-status">Status</label>
+        <select id="input-status" name="status" class="form-select">
           {% for s in ['Ativo','Inativo','Férias','Afastado'] %}
           <option {{ 'selected' if item and item.status == s else '' }}>{{ s }}</option>
           {% endfor %}
         </select>
       </div>
       <div class="col-md-6">
-        <label class="form-label">Função</label>
-        <select name="funcao" class="form-select">
-          <option value="">Selecione...</option>
+        <label class="form-label" for="input-funcao">Função</label>
+        <input id="input-funcao" name="funcao" class="form-control" list="funcoes-sugeridas" maxlength="200" value="{{ item.funcao if item else '' }}" placeholder="Selecione ou digite a função">
+        <datalist id="funcoes-sugeridas">
           {% for f in ['Pintor','Auxiliar de Pintura','Encarregado','Motorista','Almoxarife','Administrativo','Gerente'] %}
-          <option {{ 'selected' if item and item.funcao == f else '' }}>{{ f }}</option>
+          <option value="{{ f }}">
           {% endfor %}
-        </select>
+        </datalist>
       </div>
       <div class="col-md-6">
-        <label class="form-label">Data de Admissão</label>
-        <input type="date" name="data_admissao" class="form-control" value="{{ item.data_admissao if item else '' }}">
+        <label class="form-label" for="input-data-admissao">Data de Admissão</label>
+        <input id="input-data-admissao" type="date" name="data_admissao" class="form-control" value="{{ item.data_admissao if item else '' }}">
+      </div>
+      <div class="ui-form-section"><h2>Contato</h2></div>
+      <div class="col-md-6">
+        <label class="form-label" for="input-telefone">Telefone</label>
+        <input id="input-telefone" type="tel" name="telefone" maxlength="50" class="form-control" placeholder="(xx) xxxxx-xxxx" value="{{ item.telefone if item else '' }}">
       </div>
       <div class="col-md-6">
-        <label class="form-label">Telefone</label>
-        <input type="tel" name="telefone" class="form-control" placeholder="(xx) xxxxx-xxxx" value="{{ item.telefone if item else '' }}">
+        <label class="form-label" for="input-email">E-mail</label>
+        <input id="input-email" type="email" name="email" maxlength="254" class="form-control" placeholder="email@exemplo.com" value="{{ item.email if item else '' }}">
       </div>
-      <div class="col-md-6">
-        <label class="form-label">E-mail</label>
-        <input type="email" name="email" class="form-control" placeholder="email@exemplo.com" value="{{ item.email if item else '' }}">
-      </div>
+      <div class="ui-form-section"><h2>Informações complementares</h2></div>
       <div class="col-12">
-        <label class="form-label">Observações</label>
-        <textarea name="observacoes" class="form-control" rows="2"
+        <label class="form-label" for="input-observacoes">Observações</label>
+        <textarea id="input-observacoes" name="observacoes" maxlength="3000" class="form-control" rows="2"
                   placeholder="Habilidades, certificados, etc.">{{ item.observacoes if item else '' }}</textarea>
       </div>
     </div>

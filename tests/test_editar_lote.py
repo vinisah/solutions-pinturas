@@ -8,6 +8,7 @@ import secrets
 import pytest
 import database as db
 from exceptions import ValidationError
+from tests.forms import post_form
 
 
 def _fer(conn, n=1, status="Disponível", local="Depósito"):
@@ -19,11 +20,12 @@ def _fer(conn, n=1, status="Disponível", local="Depósito"):
 def _seed_lote(conn, fids, destino="Obra X"):
     """Cria uma saída (lote) com as ferramentas. Retorna (lote_id, {fid: mov_id})."""
     lote = secrets.token_hex(8)
+    responsavel_id = conn.execute("INSERT INTO funcionarios (nome,funcao,status) VALUES ('Responsável do lote','Operador','Ativo')").lastrowid
     mp = {}
     for fid in fids:
         loc = conn.execute("SELECT local FROM ferramentas WHERE id=?", (fid,)).fetchone()["local"]
         mp[fid] = db.insert_movimentacao(conn, {"ferramenta_id": fid, "destino": destino,
-                  "data": "2026-07-18", "lote_id": lote, "origem": loc}, commit=False)
+                  "data": "2026-07-18", "responsavel_id": responsavel_id, "lote_id": lote, "origem": loc}, commit=False)
     conn.commit()
     return lote, mp
 
@@ -34,7 +36,7 @@ class TestAdicionar:
         f1, f2 = _fer(conn_clean, 1), _fer(conn_clean, 2)
         conn_clean.commit()
         lote, _ = _seed_lote(conn_clean, [f1])
-        assert db.editar_lote(conn_clean, lote, adicionar=[str(f2)]) == (1, 0)
+        assert db.editar_lote(conn_clean, lote, adicionar=[str(f2)], justificativa='Conferencia do lote no teste') == (1, 0)
         r = conn_clean.execute("SELECT status, local FROM ferramentas WHERE id=?", (f2,)).fetchone()
         assert r["status"] == "Em Uso" and r["local"] == "Obra X"
         assert db.get_lote(conn_clean, lote)["em_campo"] == 2
@@ -45,7 +47,7 @@ class TestAdicionar:
         conn_clean.commit()
         lote, _ = _seed_lote(conn_clean, [f1])
         with pytest.raises(ValidationError):
-            db.editar_lote(conn_clean, lote, adicionar=[str(f2)])
+            db.editar_lote(conn_clean, lote, adicionar=[str(f2)], justificativa='Conferencia do lote no teste')
         # atômico: nada entrou
         assert db.get_lote(conn_clean, lote)["em_campo"] == 1
 
@@ -54,7 +56,7 @@ class TestAdicionar:
         conn_clean.commit()
         lote, _ = _seed_lote(conn_clean, [f1])
         # mesma ferramenta repetida no form → 1 só
-        assert db.editar_lote(conn_clean, lote, adicionar=[str(f2), str(f2)]) == (1, 0)
+        assert db.editar_lote(conn_clean, lote, adicionar=[str(f2), str(f2)], justificativa='Conferencia do lote no teste') == (1, 0)
 
 
 # ── Corrigir (remover engano) ──────────────────────────────────────
@@ -63,7 +65,7 @@ class TestCorrigir:
         f1, f2 = _fer(conn_clean, 1), _fer(conn_clean, 2)
         conn_clean.commit()
         lote, mids = _seed_lote(conn_clean, [f1, f2])
-        assert db.editar_lote(conn_clean, lote, corrigir=[mids[f2]]) == (0, 1)
+        assert db.editar_lote(conn_clean, lote, corrigir=[mids[f2]], justificativa='Conferencia do lote no teste') == (0, 1)
         # f2 voltou pra Disponível no local de origem
         r = conn_clean.execute("SELECT status, local FROM ferramentas WHERE id=?", (f2,)).fetchone()
         assert r["status"] == "Disponível" and r["local"] == "Depósito"
@@ -77,7 +79,7 @@ class TestCorrigir:
         f1 = _fer(conn_clean, 1)
         conn_clean.commit()
         lote, mids = _seed_lote(conn_clean, [f1])
-        db.editar_lote(conn_clean, lote, corrigir=[mids[f1]])
+        db.editar_lote(conn_clean, lote, corrigir=[mids[f1]], justificativa='Conferencia do lote no teste')
         # a saída corrigida não polui o histórico de localização (a dor original)
         assert db.get_ferramenta_historico(conn_clean, f1) == []
 
@@ -91,7 +93,7 @@ class TestCorrigir:
               "responsavel_id": fmid, "data": "2026-07-18", "lote_id": lote, "origem": "Depósito"})
         conn_clean.commit()
         antes = next(a for a in db.get_analise(conn_clean) if a["funcionario"]["id"] == fmid)["total"]
-        db.editar_lote(conn_clean, lote, corrigir=[mid])
+        db.editar_lote(conn_clean, lote, corrigir=[mid], justificativa='Conferencia do lote no teste')
         depois = next(a for a in db.get_analise(conn_clean) if a["funcionario"]["id"] == fmid)["total"]
         assert antes == 1 and depois == 0
 
@@ -100,8 +102,9 @@ class TestCorrigir:
         conn_clean.commit()
         lote, mids = _seed_lote(conn_clean, [f1, f2])
         db.devolver_lote(conn_clean, lote, [mids[f1]])   # f1 devolvida (Concluída)
-        # tentar corrigir a já-devolvida é no-op (só age em item Ativa)
-        assert db.editar_lote(conn_clean, lote, corrigir=[mids[f1]]) == (0, 0)
+        # Um formulário desatualizado deve exigir conferência explícita.
+        with pytest.raises(ValidationError, match='já foi devolvida'):
+            db.editar_lote(conn_clean, lote, corrigir=[mids[f1]], justificativa='Conferencia do lote no teste')
         s = conn_clean.execute("SELECT status FROM movimentacoes WHERE id=?", (mids[f1],)).fetchone()["status"]
         assert s == "Concluída"   # continua devolvida, não virou Corrigida
 
@@ -111,13 +114,15 @@ class TestCorrigir:
         lote, mids = _seed_lote(conn_clean, [f1])
         db.devolver_lote(conn_clean, lote, [mids[f1]])   # lote 100% concluído
         with pytest.raises(ValidationError):
-            db.editar_lote(conn_clean, lote, adicionar=[])
+            db.editar_lote(conn_clean, lote, adicionar=[], justificativa='Conferencia do lote no teste')
 
 
 # ── Permissão via rota (adicionar=todos; corrigir=só admin) ────────
 class TestRotaPermissao:
     def _seed_via_conn(self, fids_n=2, responsavel_id=None):
         conn = db.get_conn()
+        if responsavel_id is None:
+            responsavel_id = conn.execute("INSERT INTO funcionarios (nome,funcao,status) VALUES ('Responsável HTTP','Operador','Ativo')").lastrowid
         fers = [_fer(conn, i + 1) for i in range(fids_n)]
         conn.commit()
         import secrets as _s
@@ -136,8 +141,8 @@ class TestRotaPermissao:
         lote, fers, mids = self._seed_via_conn()
         with client.session_transaction() as s:
             csrf = s["csrf_token"]
-        r = client.post(f"/movimentacoes/editar/{lote}",
-                        data={"csrf_token": csrf, "corrigir": str(mids[fers[1]])})
+        r = post_form(client, f"/movimentacoes/editar/{lote}",
+                        data={"csrf_token": csrf, "justificativa": "Conferência dos itens", "corrigir": str(mids[fers[1]])})
         assert r.status_code == 302
         conn = db.get_conn()
         st = conn.execute("SELECT status FROM movimentacoes WHERE id=?", (mids[fers[1]],)).fetchone()["status"]
@@ -151,9 +156,9 @@ class TestRotaPermissao:
         lote, fers, mids = self._seed_via_conn(responsavel_id=fid)
         with tc.session_transaction() as s:
             csrf = s["csrf_token"]
-        r = tc.post(f"/movimentacoes/editar/{lote}",
-                    data={"csrf_token": csrf, "corrigir": str(mids[fers[1]])})
-        assert r.status_code == 302
+        r = post_form(tc, f"/movimentacoes/editar/{lote}",
+                    data={"csrf_token": csrf, "justificativa": "Conferência dos itens", "corrigir": str(mids[fers[1]])})
+        assert r.status_code == 200
         conn = db.get_conn()
         st = conn.execute("SELECT status FROM movimentacoes WHERE id=?", (mids[fers[1]],)).fetchone()["status"]
         conn.close()
@@ -168,8 +173,8 @@ class TestRotaPermissao:
         lote, fers, mids = self._seed_via_conn(fids_n=1, responsavel_id=fid)
         with tc.session_transaction() as s:
             csrf = s["csrf_token"]
-        r = tc.post(f"/movimentacoes/editar/{lote}",
-                    data={"csrf_token": csrf, "adicionar_ids": str(f_extra)})
+        r = post_form(tc, f"/movimentacoes/editar/{lote}",
+                    data={"csrf_token": csrf, "justificativa": "Conferência dos itens", "adicionar_ids": str(f_extra)})
         assert r.status_code == 302
         conn = db.get_conn()
         st = conn.execute("SELECT status FROM ferramentas WHERE id=?", (f_extra,)).fetchone()["status"]
@@ -189,7 +194,7 @@ class TestCorrigidaSome:
         f1, f2 = _fer(conn_clean, 1), _fer(conn_clean, 2)
         conn_clean.commit()
         lote, mids = _seed_lote(conn_clean, [f1, f2])
-        db.editar_lote(conn_clean, lote, corrigir=[mids[f2]])
+        db.editar_lote(conn_clean, lote, corrigir=[mids[f2]], justificativa='Conferencia do lote no teste')
         lt = db.get_lote(conn_clean, lote)
         descs = [i["ferramenta_desc"] for i in lt["itens"]]
         assert "EditTest 2" not in descs          # sumiu (não fica "corrigida")
@@ -199,7 +204,7 @@ class TestCorrigidaSome:
         f1 = _fer(conn_clean, 1)
         conn_clean.commit()
         lote, mids = _seed_lote(conn_clean, [f1])
-        db.editar_lote(conn_clean, lote, corrigir=[mids[f1]])
+        db.editar_lote(conn_clean, lote, corrigir=[mids[f1]], justificativa='Conferencia do lote no teste')
         assert not any(l["lote_id"] == lote for l in db.get_lotes(conn_clean))
 
 
@@ -212,7 +217,7 @@ class TestDocumentoSincronizado:
         db.create_documento_retirada(conn_clean, [mids[f1], mids[f2]], "admin")
 
         db.editar_lote(conn_clean, lote, adicionar=[str(f3)],
-                       corrigir=[mids[f2]])
+                       corrigir=[mids[f2]], justificativa='Conferencia do lote no teste')
 
         doc = db.get_documento_retirada(conn_clean, mids[f1])
         labels = [item["label"] for item in doc["itens"]]
@@ -222,20 +227,26 @@ class TestDocumentoSincronizado:
         ).fetchall()
         assert labels == ["EditTest 1", "EditTest 3"]
         assert doc["mov_ids"] == [row["id"] for row in movimentos_atuais]
-        assert db.get_documento_retirada(conn_clean, mids[f2]) == {}
+        assert db.get_documento_retirada(conn_clean, mids[f2])['id'] == doc['id']
+        anterior = db.get_documento_retirada(conn_clean, mids[f2], revisao=1)
+        assert [item['label'] for item in anterior['itens']] == ['EditTest 1', 'EditTest 2']
+        assert anterior['versao_historica']
 
-    def test_correcao_total_remove_comprovante_anulado(self, conn_clean):
+    def test_correcao_total_preserva_comprovante_anulado(self, conn_clean):
         f1 = _fer(conn_clean, 1)
         conn_clean.commit()
         lote, mids = _seed_lote(conn_clean, [f1])
         db.create_documento_retirada(conn_clean, mids[f1], "admin")
 
-        db.editar_lote(conn_clean, lote, corrigir=[mids[f1]])
+        db.editar_lote(conn_clean, lote, corrigir=[mids[f1]], justificativa='Conferencia do lote no teste')
 
-        assert db.get_documento_retirada(conn_clean, mids[f1]) == {}
+        doc = db.get_documento_retirada(conn_clean, mids[f1])
+        assert doc['situacao'] == 'Anulado'
+        assert doc['versao'] == 2
+        assert len(doc['historico']) == 2
         assert conn_clean.execute(
             "SELECT COUNT(*) FROM documentos_retirada"
-        ).fetchone()[0] == 0
+        ).fetchone()[0] == 1
 
 
 class TestRobustez:
@@ -244,8 +255,8 @@ class TestRobustez:
         lote, _ = _seed_lote(conn, [f1]); conn.close()
         with client.session_transaction() as s:
             csrf = s["csrf_token"]
-        r = client.post(f"/movimentacoes/editar/{lote}",
-                        data={"csrf_token": csrf, "adicionar_ids": "abc"})
+        r = post_form(client, f"/movimentacoes/editar/{lote}",
+                        data={"csrf_token": csrf, "justificativa": "Conferência dos itens", "adicionar_ids": "abc"})
         assert r.status_code != 500        # id adulterado não derruba com 500
 
     def test_add_em_avulso_legado_recusa(self, conn_clean):
@@ -255,9 +266,9 @@ class TestRobustez:
               "data": "2026-07-18", "origem": "Depósito"})   # avulsa, sem lote_id
         conn_clean.commit()
         with pytest.raises(ValidationError):
-            db.editar_lote(conn_clean, f"single-{mid}", adicionar=[str(f2)])
+            db.editar_lote(conn_clean, f"single-{mid}", adicionar=[str(f2)], justificativa='Conferencia do lote no teste')
         # mas corrigir a avulsa funciona
-        assert db.editar_lote(conn_clean, f"single-{mid}", corrigir=[mid]) == (0, 1)
+        assert db.editar_lote(conn_clean, f"single-{mid}", corrigir=[mid], justificativa='Conferencia do lote no teste') == (0, 1)
 
     def test_nao_priv_nao_edita_lote_de_outro(self, client_user):
         tc, _csrf, fid = client_user
@@ -272,8 +283,8 @@ class TestRobustez:
         conn.commit(); conn.close()
         with tc.session_transaction() as s:
             csrf = s["csrf_token"]
-        r = tc.post(f"/movimentacoes/editar/{lote}",
-                    data={"csrf_token": csrf, "adicionar_ids": str(f2)})
+        r = post_form(tc, f"/movimentacoes/editar/{lote}",
+                    data={"csrf_token": csrf, "justificativa": "Conferência dos itens", "adicionar_ids": str(f2)})
         assert r.status_code == 302
         conn = db.get_conn()
         st = conn.execute("SELECT status FROM ferramentas WHERE id=?", (f2,)).fetchone()["status"]

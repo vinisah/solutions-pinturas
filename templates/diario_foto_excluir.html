@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block title %}Conferir remoção de foto{% endblock %}
+{% block topbar_title %}Conferir foto{% endblock %}
+{% block content %}
+<div class="ph"><div class="ph-body"><h1>Remover foto do diário</h1><p>Confira a imagem e o diário antes de confirmar.</p></div></div>
+<div class="form-card">
+  <p><strong>Diário {{ foto.numero }}</strong> · {{ foto.data|data_br }} · {{ foto.obra_nome }}</p>
+  <img src="{{ url_for('diario_foto',nome=foto.arquivo) }}" alt="{{ foto.legenda or foto.categoria }}" style="max-width:100%;max-height:350px;object-fit:contain">
+  <p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ foto.categoria }} · {{ foto.legenda or 'Sem legenda' }}</p>
+  <p>A foto será removida deste diário. Se houver vínculo com outro registro ou histórico, o arquivo será preservado. Caso contrário, será excluído do armazenamento e precisará ser anexado novamente para voltar ao diário.</p>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="operacao_token" value="{{ operacao_token }}">
+    <input type="hidden" name="versao" value="{{ versao }}">
+    <div class="d-flex flex-wrap gap-2">
+      <button type="submit" class="btn-ob">Confirmar remoção da foto</button>
+      <a href="{{ request.path }}" class="btn-ob-outline">Reabrir dados atuais</a>
+      {% if can_route('diario_detalhe') %}<a href="{{ url_for('diario_detalhe',id_=foto.diario_id) }}" class="btn-ob-outline">Cancelar</a>{% endif %}
+    </div>
+  </form>
+</div>
+{% endblock %}

@@ -12,14 +12,18 @@
 <div class="form-card">
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="operacao_token" value="{{ operacao_token }}">
+    {% if acao == 'Editar' %}<input type="hidden" name="versao" value="{{ item.versao }}">{% endif %}
     <div class="row g-3">
+      <div class="ui-form-section"><h2>Identificação do item</h2></div>
+
       <div class="col-md-8">
-        <label class="form-label">Produto *</label>
-        <input type="text" name="produto" class="form-control" placeholder="Nome do produto"
+        <label class="form-label" for="input-produto">Produto *</label>
+        <input id="input-produto" type="text" name="produto" class="form-control" placeholder="Nome do produto"
                value="{{ item.produto if item else '' }}" required>
       </div>
       <div class="col-md-4">
-        <label class="form-label">Grupo *</label>
+        <label class="form-label" for="tipo-item">Grupo *</label>
         <select name="tipo_item" id="tipo-item" class="form-select" required>
           {% for tipo in ['Estoque','EPI','Uniforme'] %}
           <option value="{{ tipo }}" {{ 'selected' if tipo_atual == tipo else '' }}>{{ 'Uniformes' if tipo == 'Uniforme' else tipo }}</option>
@@ -27,69 +31,92 @@
         </select>
       </div>
       <div class="col-md-4" id="campo-categoria">
-        <label class="form-label">Categoria</label>
-        <select name="categoria" class="form-select">
+        <label class="form-label" for="input-categoria">Categoria</label>
+        <select id="input-categoria" name="categoria" class="form-select">
           <option value="">Selecione...</option>
           {% for c in ['Tinta','Massa Corrida','Primer','Verniz','Textura','Lixa','Solvente','Material','Outro'] %}
           <option {{ 'selected' if item and item.categoria == c else '' }}>{{ c }}</option>
           {% endfor %}
         </select>
       </div>
+      <div class="ui-form-section"><h2>Saldo e abastecimento</h2></div>
       <div class="col-md-4">
-        <label class="form-label">Unidade</label>
-        <select name="unidade" class="form-select">
+        <label class="form-label" for="input-unidade">Unidade</label>
+        <select id="input-unidade" name="unidade" class="form-select">
           {% for u in ['UN','Litros','Kg','Par','Pacote','Rolo','Metro'] %}
           <option {{ 'selected' if item and item.unidade == u else '' }}>{{ u }}</option>
           {% endfor %}
         </select>
       </div>
       <div class="col-md-4">
-        <label class="form-label">Quantidade</label>
-        <input type="number" name="quantidade" class="form-control" step="0.01" min="0"
+        {% if acao == 'Editar' %}
+        <div class="form-label">Saldo atual</div>
+        <strong>{{ item.quantidade|numero_br }} {{ item.unidade }}</strong>
+        <p style="font-size:.8rem;margin-top:8px">O saldo muda por entrada, saída ou ajuste com justificativa.</p>
+        {% if can_route('estoque_historico') %}<a href="{{ url_for('estoque_historico', id_=item.id) }}">Consultar histórico</a>{% endif %}
+        {% if can('estoque.ajustar') %} · {% if can_route('estoque_ajuste') %}<a href="{{ url_for('estoque_ajuste', id_=item.id) }}">Ajustar saldo</a>{% endif %}{% endif %}
+        {% else %}
+        <label class="form-label" for="input-quantidade">Quantidade</label>
+        <input id="input-quantidade" type="number" name="quantidade" class="form-control" step="0.01" min="0"
                value="{{ item.quantidade if item else '0' }}">
+        {% endif %}
       </div>
       <div class="col-md-4">
-        <label class="form-label">Estoque Mínimo</label>
-        <input type="number" name="estoque_min" class="form-control" step="0.01" min="0"
+        <label class="form-label" for="input-estoque-min">Estoque Mínimo</label>
+        <input id="input-estoque-min" type="number" name="estoque_min" class="form-control" step="0.01" min="0"
                value="{{ item.estoque_min if item else '0' }}">
       </div>
+      {% if can('estoque.financeiro') %}
       <div class="col-md-6">
-        <label class="form-label">Preço Unitário (R$)</label>
-        <input type="number" name="preco_unit" class="form-control" step="0.01" min="0"
-               value="{{ item.preco_unit if item else '0' }}">
+        <label class="form-label" for="input-preco-unit">Preço Unitário (R$)</label>
+        <input id="input-preco-unit" type="text" inputmode="decimal" name="preco_unit" class="form-control"
+               placeholder="Ex.: 10,50" value="{{ ((item.preco_unit|string|replace('.', ',')) if item.preco_unit is number else item.preco_unit) if item and item.preco_unit is not none else '' }}">
+        <small>Deixe vazio quando o preço ainda não foi confirmado. Zero representa preço confirmado de R$ 0,00.</small>
       </div>
+      {% else %}
+      <p>O preço é conferido pelo administrador. A edição do cadastro preserva o preço atual.</p>
+      {% endif %}
       <div class="col-md-6">
-        <label class="form-label">Fornecedor</label>
-        <input type="text" name="fornecedor" class="form-control" placeholder="Nome do fornecedor"
+        <label class="form-label" for="input-fornecedor">Fornecedor</label>
+        <input id="input-fornecedor" type="text" name="fornecedor" class="form-control" placeholder="Nome do fornecedor"
                value="{{ item.fornecedor if item else '' }}">
       </div>
       <div class="col-md-6" id="campo-ca">
-        <label class="form-label">CA (Certificado de Aprovação) *</label>
+        <label class="form-label" for="ca">CA (Certificado de Aprovação) *</label>
         <input type="text" name="ca" id="ca" class="form-control"
-               placeholder="Nº do CA — obrigatório para todo EPI"
+               placeholder="Nº do CA · obrigatório para todo EPI"
                value="{{ item.ca if item else '' }}">
       </div>
       <div class="col-md-6" id="campo-tamanho">
-        <label class="form-label">Tamanho *</label>
+        <label class="form-label" for="tamanho">Tamanho <span id="tamanho-obrigatorio">*</span></label>
         <input type="text" name="tamanho" id="tamanho" class="form-control" list="tamanhos-uniforme"
                placeholder="Ex.: P, M, G, GG, 42" value="{{ item.tamanho if item else '' }}">
         <datalist id="tamanhos-uniforme">
           {% for t in ['PP','P','M','G','GG','XGG','36','38','40','42','44','46','48','50'] %}<option value="{{ t }}">{% endfor %}
         </datalist>
       </div>
+      <div class="col-md-6" id="campo-epi-grupo">
+        <label class="form-label" for="epi-grupo">Categoria do EPI</label>
+        <input class="form-control" name="epi_grupo" id="epi-grupo" maxlength="80" list="epi-grupos" value="{{ item.epi_grupo if item else '' }}" placeholder="Ex.: Proteção das mãos">
+        <datalist id="epi-grupos">{% for grupo in ['Proteção das mãos','Proteção dos olhos','Proteção respiratória','Proteção da cabeça','Proteção auditiva','Proteção dos pés','Proteção do corpo','Proteção contra quedas'] %}<option value="{{ grupo }}">{% endfor %}</datalist>
+        <small>A categoria organiza a lista. Cada tamanho ou modelo mantém seu próprio saldo. A foto pode ser adicionada nos detalhes após salvar.</small>
+      </div>
       <div class="col-12">
-        <label class="form-label">Observações</label>
-        <textarea name="observacoes" class="form-control" rows="2"
+        <label class="form-label" for="input-observacoes">Observações</label>
+        <textarea id="input-observacoes" name="observacoes" class="form-control" rows="2"
                   placeholder="Marca, especificações, etc.">{{ item.observacoes if item else '' }}</textarea>
       </div>
     </div>
     {{ ui.form_buttons(voltar, style='padded') }}
+    {% if acao == 'Editar' and request.method == 'POST' %}
+      <p>{% if can_route('editar_estoque') %}<a href="{{ url_for('editar_estoque', id_=item.id) }}">Reabrir cadastro atualizado</a>{% endif %} · guarde suas anotações antes de recarregar.</p>
+    {% endif %}
   </form>
 </div>
 {% endblock %}
 
 {% block extra_js %}
-<script>
+<script nonce="{{ csp_nonce }}">
 (function () {
   const tipo = document.getElementById('tipo-item');
   const categoria = document.getElementById('campo-categoria');
@@ -101,7 +128,9 @@
     const valor = tipo.value;
     categoria.style.display = valor === 'Estoque' ? '' : 'none';
     campoCa.style.display = valor === 'EPI' ? '' : 'none';
-    campoTamanho.style.display = valor === 'Uniforme' ? '' : 'none';
+    campoTamanho.style.display = ['Uniforme','EPI'].includes(valor) ? '' : 'none';
+    document.getElementById('campo-epi-grupo').style.display = valor === 'EPI' ? '' : 'none';
+    document.getElementById('tamanho-obrigatorio').hidden = valor !== 'Uniforme';
     ca.required = valor === 'EPI';
     tamanho.required = valor === 'Uniforme';
   }

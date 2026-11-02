@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% block title %}Nova entrega de EPI{% endblock %}
+{% block topbar_title %}Nova entrega de EPI{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static',filename='css/epi.css') }}?v={{ asset_v }}">{% endblock %}
+{% block content %}<section class="epi-page">
+<a class="epi-back" href="{{ url_for('estoque_epis') }}">← Voltar aos EPIs</a><div class="ph"><h1>{{ 'Revisar entrega' if revisao else 'Nova entrega de EPI' }}</h1><p>{{ 'Confira o funcionário, os itens e os saldos antes de confirmar.' if revisao else 'Selecione o funcionário e informe a quantidade dos EPIs que serão entregues.' }}</p></div>
+<form method="post" id="epi-delivery-form" class="form-card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="operacao_token" value="{{ operacao_token }}">
+  {% if revisao %}
+  <input type="hidden" name="etapa" value="confirmar"><input type="hidden" name="funcionario_id" value="{{ revisao.funcionario.id }}"><input type="hidden" name="motivo" value="{{ revisao.motivo }}"><input type="hidden" name="observacoes" value="{{ revisao.observacoes }}">
+  <h2>{{ revisao.funcionario.nome }}</h2><p>{{ revisao.funcionario.funcao or '' }} · {{ revisao.motivo }}</p>{% if revisao.observacoes %}<p>{{ revisao.observacoes }}</p>{% endif %}
+  {% for i in revisao['items'] %}<div class="epi-review-row"><input type="hidden" name="item_id" value="{{ i.id }}"><input type="hidden" name="quantidade" value="{{ i.entregar }}"><input type="hidden" name="versao" value="{{ i.versao }}"><span><strong>{{ i.produto }}{% if i.tamanho %} · {{ i.tamanho }}{% endif %}</strong><small>CA {{ i.ca }}</small></span><span>Entregar: <strong>{{ i.entregar|numero_br }} {{ i.unidade }}</strong><small>Saldo: {{ i.quantidade|numero_br }} → {{ i.saldo_depois|numero_br }} {{ i.unidade }}</small></span></div>{% endfor %}
+  <p class="epi-muted">A confirmação registra a entrega inteira e desconta o estoque. Depois, imprima o comprovante, recolha as assinaturas e anexe o documento.</p>
+  <div class="epi-actions"><button class="btn-ob" type="submit">Confirmar entrega</button><button class="btn-ob-outline" name="editar" value="1" type="submit">Voltar e editar</button></div>
+  {% else %}
+  <input type="hidden" name="etapa" value="revisar">
+  <div class="epi-form-grid"><label class="form-label" for="epi-employee">Funcionário *<select id="epi-employee" name="funcionario_id" class="form-select" required><option value="">Selecione</option>{% for f in funcionarios %}<option value="{{ f.id }}" {{ 'selected' if request.form.get('funcionario_id')==f.id|string }}>{{ f.nome }}{% if f.funcao %} · {{ f.funcao }}{% endif %}</option>{% endfor %}</select></label><label class="form-label" for="epi-reason">Motivo *<select id="epi-reason" name="motivo" class="form-select" required>{% for m in motivos %}<option {{ 'selected' if request.form.get('motivo')==m }}>{{ m }}</option>{% endfor %}</select></label></div>
+  <label class="form-label" for="epi-notes">Observações</label><textarea class="form-control" id="epi-notes" name="observacoes" maxlength="1000" rows="2">{{ request.form.get('observacoes','') }}</textarea>
+  <div class="epi-search" data-picker-search hidden><label for="epi-picker-query">Encontrar na lista</label><input class="form-control" id="epi-picker-query" type="search" placeholder="Nome, categoria, tamanho ou CA"></div>
+  <p class="epi-muted">Preencha somente os itens que deseja entregar. Deixe os demais com zero.</p>
+  {% for i in items %}<div class="epi-picker-row" data-picker-row data-search="{{ i.produto }} {{ i.epi_grupo }} {{ i.ca }} {{ i.tamanho }}"><input type="hidden" name="item_id" value="{{ i.id }}"><input type="hidden" name="versao" value="{{ i.versao }}"><label for="epi-q-{{ i.id }}"><strong>{{ i.produto }}{% if i.tamanho %} · {{ i.tamanho }}{% endif %}</strong><small>CA {{ i.ca or 'não informado' }} · Disponível: {{ i.quantidade|numero_br }} {{ i.unidade }}</small></label><div><label class="sr-only" for="epi-q-{{ i.id }}">Quantidade de {{ i.produto }}</label><input class="form-control" type="number" id="epi-q-{{ i.id }}" name="quantidade" min="0" max="{{ i.quantidade }}" step="{{ '1' if i.unidade|lower in ['un','unidade','unidades','par','pares','pacote','pacotes'] else '0.01' }}" value="{{ preenchido.get(i.id|string, '1' if request.args.get('item')==i.id|string else '0') }}" data-delivery-quantity><small>{{ i.unidade }}</small></div></div>{% else %}<p>Cadastre os EPIs antes de registrar uma entrega.</p>{% endfor %}
+  <div class="epi-actions"><button class="btn-ob" type="submit" {% if not items %}disabled{% endif %}>Revisar entrega</button><span id="epi-selected-count" aria-live="polite"></span></div>
+  {% endif %}
+</form></section>{% endblock %}
+{% block extra_js %}<script src="{{ url_for('static',filename='js/epi.js') }}?v={{ asset_v }}" defer></script>{% endblock %}

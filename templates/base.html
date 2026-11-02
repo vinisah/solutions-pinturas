@@ -12,124 +12,173 @@
       if (t === 'dark') document.documentElement.setAttribute('data-theme','dark');
     })();
   </script>
-  <title>{% block title %}Solutions Pinturas{% endblock %} | Logística</title>
+  <title>{% block title %}Solutions Pinturas{% endblock %} | {{ app_name }}</title>
   <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/favicon.png') }}?v=3">
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/favicon.png') }}?v=3">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/icones.css') }}?v={{ asset_v }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}?v={{ asset_v }}">
   {% block extra_head %}{% endblock %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/design.css') }}?v={{ asset_v }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/interface.css') }}?v={{ asset_v }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/visual.css') }}?v={{ asset_v }}">
 </head>
-<body>
+<body data-page="{{ request.endpoint }}" data-interface="solutions-completa-20261028">
 <a href="#main" class="skip-link">Ir para o conteúdo</a>
 
 <!-- SIDEBAR -->
-<aside class="sidebar">
+<aside class="sidebar" id="navigation-sidebar" aria-label="Navegação principal">
+  <button type="button" class="sidebar-close" onclick="closeSidebar()" aria-label="Fechar menu"><i class="fa fa-xmark" aria-hidden="true"></i></button>
   <div class="sb-brand">
-    <a href="{{ url_for('dashboard') }}" style="display:block;width:100%">
+    {% if can_route('dashboard') %}<a href="{{ url_for('dashboard') }}" style="display:block;width:100%">
       <img src="{{ url_for('static', filename='img/logo-preta.jpg') }}"
            alt="Solutions Pinturas" class="sb-brand-img">
-    </a>
+    </a>{% endif %}
   </div>
 
   <nav class="sb-nav" id="sbNav">
     {% set ep = request.endpoint %}
-    {# União de endpoints por grupo — abre sozinho o grupo da página atual.
+    {# União de endpoints por grupo · abre sozinho o grupo da página atual.
        Cada endpoint pertence a UM grupo só (senão dois abririam no load). #}
-    {% set g_oper = ['ferramentas','nova_ferramenta','editar_ferramenta','componentes','novo_componente','editar_componente','manutencoes','nova_manutencao','movimentacoes','nova_movimentacao','devolver_lote','kits','novo_kit','editar_kit','saida_kit','kit_retirar','kit_movimentacoes','kit_devolver','kit_aprovar','pedidos','novo_pedido','pedido_detalhe','pedido_concluir'] %}
-    {% set g_estoque = ['estoque','estoque_epis','estoque_uniformes','novo_estoque','editar_estoque','estoque_saida','estoque_entrada','estoque_historico','epi_ficha_lista','epi_ficha','epi_ficha_pdf'] %}
-    {% set g_obras = ['obras','nova_obra','editar_obra','centro_custo','centro_custo_obra','diarios','novo_diario','diario_detalhe','editar_diario','diario_pendencias','clientes','novo_cliente','editar_cliente','equipes','nova_equipe','editar_equipe','obra_setores'] %}
-    {% set g_equipe = ['funcionarios','novo_funcionario','editar_funcionario','analise_funcionarios','cadastros'] %}
-    {% set g_sistema = ['relatorios','documentos','relatorio_kit','documento_retirada','setup','novo_usuario','editar_usuario'] %}
+    {% set g_oper = ['ferramentas','nova_ferramenta','editar_ferramenta','componentes','novo_componente','editar_componente','manutencoes','nova_manutencao','movimentacoes','nova_movimentacao','devolver_lote','editar_lote','regularizar_movimentacao','historico_movimentacoes','kits','novo_kit','editar_kit','saida_kit','kit_retirar','kit_movimentacoes','kit_devolver','kit_aprovar','pedidos','novo_pedido','pedido_detalhe','pedido_concluir'] %}
+    {% set g_estoque = ['estoque','estoque_epis','estoque_uniformes','novo_estoque','editar_estoque','estoque_saida','estoque_entrada','estoque_historico','estoque_item','epi_ficha_lista','epi_ficha','epi_ficha_pdf','epi_item','epi_nova_entrega','epi_entrega','epi_avaliar_devolucao'] %}
+    {% set g_obras = ['setores','historico_setores','obras','nova_obra','editar_obra','centro_custo','centro_custo_obra','diarios','novo_diario','diario_detalhe','editar_diario','diario_pendencias','clientes','novo_cliente','editar_cliente','equipes','nova_equipe','editar_equipe','obra_setores'] %}
+    {% set g_equipe = ['historico_funcionarios','funcionarios_desligados','historico_recuperacoes_funcionarios','recuperar_funcionario','funcionarios','novo_funcionario','editar_funcionario','analise_funcionarios','cadastros'] %}
+    {% set g_sistema = ['relatorios','documentos','relatorio_kit','documento_retirada','setup','novo_usuario','editar_usuario','lixeira'] %}
 
+    {% set p = current_user.permissions %}
+    {% set admin = current_user.role == 'admin' %}
+    {% set leitura = false %}
     <!-- Dashboard: fixo no topo, fora dos grupos -->
-    <a href="{{ url_for('dashboard') }}" class="sb-link sb-top {{ 'active' if ep=='dashboard' }}">
-      <i class="fa fa-gauge-high"></i> Dashboard
-    </a>
+    {% if can_route('dashboard') %}<a href="{{ url_for('dashboard') }}" class="sb-link sb-top {{ 'active' if ep=='dashboard' }}">
+      <i class="fa fa-gauge-high" aria-hidden="true"></i> Resumo executivo
+    </a>{% endif %}
 
     <!-- Gestão de Operação -->
+    {% if can('ferramentas.ver') or can('manutencoes.ver') or can('movimentacoes.ver') or can('kits.ver') or can('pedidos.ver') %}
     <div class="sb-group {{ 'open' if ep in g_oper }}">
       <button type="button" class="sb-group-head">
         <i class="fa fa-screwdriver-wrench"></i><span>Gestão de Operação</span>
         <i class="fa fa-chevron-down sb-caret"></i>
       </button>
       <div class="sb-group-body">
-        <a href="{{ url_for('ferramentas') }}" class="sb-link {{ 'active' if ep in ['ferramentas','nova_ferramenta','editar_ferramenta','componentes','novo_componente','editar_componente'] }}"><i class="fa fa-wrench"></i> Ferramentas</a>
-        <a href="{{ url_for('manutencoes') }}" class="sb-link {{ 'active' if ep in ['manutencoes','nova_manutencao'] }}"><i class="fa fa-screwdriver-wrench"></i> Manutenção</a>
-        <a href="{{ url_for('movimentacoes') }}" class="sb-link {{ 'active' if ep in ['movimentacoes','nova_movimentacao','devolver_lote'] }}"><i class="fa fa-right-left"></i> Movimentações</a>
-        <a href="{{ url_for('kits') }}" class="sb-link {{ 'active' if ep in ['kits','novo_kit','editar_kit','saida_kit','kit_retirar','kit_movimentacoes','kit_devolver','kit_aprovar'] }}"><i class="fa fa-box-open"></i> Kits</a>
-        <a href="{{ url_for('pedidos') }}" class="sb-link {{ 'active' if ep in ['pedidos','novo_pedido','pedido_detalhe','pedido_concluir'] }}"><i class="fa fa-cart-shopping"></i> Pedidos</a>
+        {% if admin or can('ferramentas.ver') or leitura %}
+        {% if can_route('ferramentas') %}<a href="{{ url_for('ferramentas') }}" class="sb-link {{ 'active' if ep in ['ferramentas','nova_ferramenta','editar_ferramenta','componentes','novo_componente','editar_componente'] }}"><i class="fa fa-wrench"></i> Ferramentas</a>{% endif %}
+        {% endif %}
+        {% if can('manutencoes.ver') %}
+        {% if can_route('manutencoes') %}<a href="{{ url_for('manutencoes') }}" class="sb-link {{ 'active' if ep in ['manutencoes','nova_manutencao'] }}"><i class="fa fa-screwdriver-wrench"></i> Manutenção</a>{% endif %}
+        {% endif %}
+        {% if admin or can('movimentacoes.ver') or leitura %}
+        {% if can_route('movimentacoes') %}<a href="{{ url_for('movimentacoes') }}" class="sb-link {{ 'active' if ep in ['movimentacoes','nova_movimentacao','devolver_lote','editar_lote','regularizar_movimentacao','historico_movimentacoes'] }}"><i class="fa fa-right-left"></i> Movimentações</a>{% endif %}
+        {% endif %}
+        {% if admin or can('kits.ver') or leitura %}
+        {% if can_route('kits') %}<a href="{{ url_for('kits') }}" class="sb-link {{ 'active' if ep in ['kits','novo_kit','editar_kit','saida_kit','kit_retirar','kit_movimentacoes','kit_devolver','kit_aprovar'] }}"><i class="fa fa-box-open"></i> Kits</a>{% endif %}
+        {% endif %}
+        {% if can('pedidos.ver') %}
+        {% if can_route('pedidos') %}<a href="{{ url_for('pedidos') }}" class="sb-link {{ 'active' if ep in ['pedidos','novo_pedido','pedido_detalhe','pedido_concluir'] }}"><i class="fa fa-cart-shopping"></i> Pedidos</a>{% endif %}
+        {% endif %}
       </div>
     </div>
+    {% endif %}
 
     <!-- Gestão de Estoque -->
+    {% if admin or leitura or can('estoque.ver') %}
     <div class="sb-group {{ 'open' if ep in g_estoque }}">
       <button type="button" class="sb-group-head">
         <i class="fa fa-warehouse"></i><span>Gestão de Estoque</span>
         <i class="fa fa-chevron-down sb-caret"></i>
       </button>
       <div class="sb-group-body">
-        <a href="{{ url_for('estoque') }}" class="sb-link {{ 'active' if ep=='estoque' }}"><i class="fa fa-warehouse"></i> Estoque</a>
-        <a href="{{ url_for('estoque_epis') }}" class="sb-link {{ 'active' if ep in ['estoque_epis','epi_ficha_lista','epi_ficha','epi_ficha_pdf'] }}"><i class="fa fa-shield-halved"></i> EPI</a>
-        <a href="{{ url_for('estoque_uniformes') }}" class="sb-link {{ 'active' if ep=='estoque_uniformes' }}"><i class="fa fa-shirt"></i> Uniformes</a>
+        {% if admin or can('estoque.ver') or leitura %}
+        {% if can_route('estoque') %}<a href="{{ url_for('estoque') }}" class="sb-link {{ 'active' if ep=='estoque' }}"><i class="fa fa-warehouse"></i> Estoque</a>{% endif %}
+        {% endif %}
+        {% if admin or can('estoque.ver') or leitura %}
+        {% if can_route('estoque_epis') %}<a href="{{ url_for('estoque_epis') }}" class="sb-link {{ 'active' if ep=='estoque_epis' or (ep or '').startswith('epi_') }}"><i class="fa fa-shield-halved"></i> EPI</a>{% endif %}
+        {% endif %}
+        {% if admin or can('estoque.ver') or leitura %}
+        {% if can_route('estoque_uniformes') %}<a href="{{ url_for('estoque_uniformes') }}" class="sb-link {{ 'active' if ep=='estoque_uniformes' }}"><i class="fa fa-shirt"></i> Uniformes</a>{% endif %}
+        {% endif %}
       </div>
     </div>
+    {% endif %}
 
     <!-- Obras -->
+    {% if admin or can('obras.ver') or can('diario.ver') or can('apoio_obras.ver') %}
     <div class="sb-group {{ 'open' if ep in g_obras }}">
       <button type="button" class="sb-group-head">
         <i class="fa fa-hard-hat"></i><span>Obras</span>
         <i class="fa fa-chevron-down sb-caret"></i>
       </button>
       <div class="sb-group-body">
-        <a href="{{ url_for('obras') }}" class="sb-link {{ 'active' if ep in ['obras','nova_obra','editar_obra','obra_setores'] }}"><i class="fa fa-hard-hat"></i> Obras</a>
-        {% if current_user.role == 'admin' or current_user.permissions.get('diario') or current_user.permissions.get('visualizacao') %}
-        <a href="{{ url_for('diarios') }}" class="sb-link {{ 'active' if ep in ['diarios','novo_diario','diario_detalhe','editar_diario','diario_pendencias'] }}"><i class="fa fa-book"></i> Diário de Obras</a>
-        <a href="{{ url_for('clientes') }}" class="sb-link {{ 'active' if ep in ['clientes','novo_cliente','editar_cliente'] }}"><i class="fa fa-building"></i> Clientes</a>
-        <a href="{{ url_for('equipes') }}" class="sb-link {{ 'active' if ep in ['equipes','nova_equipe','editar_equipe'] }}"><i class="fa fa-people-group"></i> Equipes</a>
+        {% if admin or can('obras.ver') %}
+        {% if can_route('obras') %}<a href="{{ url_for('obras') }}" class="sb-link {{ 'active' if ep in ['obras','nova_obra','editar_obra','obra_setores'] }}"><i class="fa fa-hard-hat"></i> Obras</a>{% endif %}
+        {% endif %}
+        {% if current_user.role == 'admin' or can('diario.ver') %}
+        {% if can_route('diarios') %}<a href="{{ url_for('diarios') }}" class="sb-link {{ 'active' if ep in ['diarios','novo_diario','diario_detalhe','editar_diario','diario_pendencias'] }}"><i class="fa fa-book"></i> Diário de Obras</a>{% endif %}
+        {% endif %}
+        {% if can('apoio_obras.ver') %}
+        <a href="{{ url_for('setores') }}" class="sb-link {{ 'active' if ep in ['setores','obra_setores','historico_setores'] }}"><i class="fa fa-map"></i> Setores</a>
+        {% if can_route('clientes') %}<a href="{{ url_for('clientes') }}" class="sb-link {{ 'active' if ep in ['clientes','novo_cliente','editar_cliente'] }}"><i class="fa fa-building"></i> Clientes</a>{% endif %}
+        {% if can_route('equipes') %}<a href="{{ url_for('equipes') }}" class="sb-link {{ 'active' if ep in ['equipes','nova_equipe','editar_equipe'] }}"><i class="fa fa-people-group"></i> Equipes</a>{% endif %}
         {% endif %}
         {% if current_user.role == 'admin' %}
-        <a href="{{ url_for('centro_custo') }}" class="sb-link {{ 'active' if ep in ['centro_custo','centro_custo_obra'] }}"><i class="fa fa-coins"></i> Centro de Custo</a>
+        {% if can_route('centro_custo') %}<a href="{{ url_for('centro_custo') }}" class="sb-link {{ 'active' if ep in ['centro_custo','centro_custo_obra'] }}"><i class="fa fa-coins"></i> Centro de Custo</a>{% endif %}
         {% endif %}
       </div>
     </div>
+    {% endif %}
 
     <!-- Gestão de Funcionários -->
+    {% if admin or can('funcionarios.ver') or can('cadastros.ver') %}
     <div class="sb-group {{ 'open' if ep in g_equipe }}">
       <button type="button" class="sb-group-head">
         <i class="fa fa-users"></i><span>Gestão de Funcionários</span>
         <i class="fa fa-chevron-down sb-caret"></i>
       </button>
       <div class="sb-group-body">
-        <a href="{{ url_for('funcionarios') }}" class="sb-link {{ 'active' if ep in ['funcionarios','novo_funcionario','editar_funcionario'] }}"><i class="fa fa-users"></i> Funcionários</a>
-        <a href="{{ url_for('analise_funcionarios') }}" class="sb-link {{ 'active' if ep=='analise_funcionarios' }}"><i class="fa fa-chart-bar"></i> Análise de Cuidado</a>
-        <a href="{{ url_for('cadastros') }}" class="sb-link {{ 'active' if ep=='cadastros' }}"><i class="fa fa-layer-group"></i> Cadastros</a>
+        {% if admin or can('funcionarios.ver') %}
+        {% if can_route('funcionarios') %}<a href="{{ url_for('funcionarios') }}" class="sb-link {{ 'active' if ep in ['funcionarios','novo_funcionario','editar_funcionario'] }}"><i class="fa fa-users"></i> Funcionários</a>{% endif %}
+        {% endif %}
+        {% if admin or can('funcionarios.ver') %}
+        {% if can_route('analise_funcionarios') %}<a href="{{ url_for('analise_funcionarios') }}" class="sb-link {{ 'active' if ep=='analise_funcionarios' }}"><i class="fa fa-chart-bar"></i> Movimentações por pessoa</a>{% endif %}
+        {% endif %}
+        {% if admin or can('cadastros.ver') %}
+        {% if can_route('cadastros') %}<a href="{{ url_for('cadastros') }}" class="sb-link {{ 'active' if ep=='cadastros' }}"><i class="fa fa-layer-group"></i> Cadastros</a>{% endif %}
+        {% endif %}
       </div>
     </div>
+    {% endif %}
 
     <!-- Sistema -->
+    {% if admin or can('relatorios.ver') %}
     <div class="sb-group {{ 'open' if ep in g_sistema }}">
       <button type="button" class="sb-group-head">
         <i class="fa fa-gear"></i><span>Sistema</span>
         <i class="fa fa-chevron-down sb-caret"></i>
       </button>
       <div class="sb-group-body">
-        <a href="{{ url_for('relatorios') }}" class="sb-link {{ 'active' if ep in ['relatorios','documentos','relatorio_kit','documento_retirada'] }}"><i class="fa fa-file-lines"></i> Relatórios</a>
+        {% if admin or can('relatorios.ver') %}
+        {% if can_route('relatorios') %}<a href="{{ url_for('relatorios') }}" class="sb-link {{ 'active' if ep in ['relatorios','relatorio_kit'] }}"><i class="fa fa-file-lines"></i> Relatórios</a>{% endif %}
+        {% if can_route('documentos') %}<a href="{{ url_for('documentos') }}" class="sb-link {{ 'active' if ep in ['documentos','documento_retirada'] }}"><i class="fa fa-file-signature"></i> Documentos</a>{% endif %}
+        {% endif %}
         {% if current_user.role == 'admin' %}
-        <a href="{{ url_for('setup') }}" class="sb-link {{ 'active' if ep in ['setup','novo_usuario','editar_usuario'] }}"><i class="fa fa-gear"></i> Configurações</a>
+        {% if can_route('setup') %}<a href="{{ url_for('setup') }}" class="sb-link {{ 'active' if ep in ['setup','novo_usuario','editar_usuario'] }}"><i class="fa fa-gear"></i> Configurações</a>{% endif %}
+        {% if can_route('lixeira') %}<a href="{{ url_for('lixeira') }}" class="sb-link {{ 'active' if ep=='lixeira' }}"><i class="fa fa-trash-can"></i> Lixeira</a>{% endif %}
         {% endif %}
       </div>
     </div>
+    {% endif %}
 
     <!-- Sair -->
     <form action="{{ url_for('logout') }}" method="POST" class="sb-logout" style="display:block;margin:0">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <button type="submit" class="sb-link" style="background:none;border:none;width:100%;text-align:left;cursor:pointer;font:inherit;color:inherit">
+      <button type="submit" class="sb-link" style="background:none;border:none;width:100%;text-align:left;cursor:pointer;font:inherit">
         <i class="fa fa-arrow-right-from-bracket"></i> Sair
       </button>
     </form>
   </nav>
 
   <div class="sb-footer">
+    <div style="font-size:11px;padding:0 0 8px;color:var(--gray-400)">{{ app_name }} · Logística e Gestão</div>
     {% import "macros/_ui.html" as ui %}
     <div class="sb-user">
       <div class="sb-avatar">{{ current_user.nome[0].upper() if current_user.nome else 'U' }}</div>
@@ -147,43 +196,67 @@
 <!-- MAIN -->
 <div class="main">
   <header class="topbar">
-    <button class="hamburger" id="hamburger-btn" aria-label="Menu" type="button">
+    <button class="hamburger" id="hamburger-btn" aria-label="Menu" aria-controls="navigation-sidebar" aria-expanded="false" type="button">
       <i class="fa fa-bars"></i>
     </button>
     <div class="topbar-left">
-      <div class="topbar-title">{% block topbar_title %}Sistema{% endblock %}</div>
+      <div class="ui-workspace-label">Solutions Pinturas <span>Logística e gestão</span></div><div class="topbar-title">{% block topbar_title %}Sistema{% endblock %}</div>
       <div class="topbar-date" id="topbar-date"></div>
     </div>
-    <!-- Buscar — abre overlay global (Ctrl+K) -->
+    <!-- Buscar · abre overlay global (Ctrl+K) -->
     <div class="topbar-search" id="search-trigger" role="button" tabindex="0" aria-label="Buscar" onclick="openSearch()" style="cursor:pointer">
       <i class="fa fa-magnifying-glass" aria-hidden="true"></i>
       <span style="font-size:12.5px;color:var(--gray-400);flex:1">Buscar...
         <kbd style="font-size:10px;background:var(--gray-200);border-radius:4px;padding:1px 6px;color:var(--gray-500);font-family:inherit">Ctrl K</kbd>
       </span>
     </div>
-    <!-- Filtros — dropdown contextual por página -->
+    <button type="button" class="topbar-more" id="mobile-actions-btn" aria-label="Mais ações" aria-expanded="false" aria-controls="topbar-actions" onclick="toggleTopbarActions()"><i class="fa fa-ellipsis" aria-hidden="true"></i></button>
+    <div class="topbar-actions" id="topbar-actions" role="group" aria-label="Ações da página">
+    <!-- Filtros · dropdown contextual por página -->
     <div class="topbar-filters" id="filters-btn" role="button" tabindex="0" aria-label="Filtros" onclick="togglePanel('filters-panel', this)">
-      <i class="fa fa-sliders" aria-hidden="true"></i> Filtros
+      <i class="fa fa-sliders" aria-hidden="true"></i> <span>Filtros</span>
       <span id="filters-active-badge" class="filters-active-badge"></span>
     </div>
-    <!-- + Novo — dropdown com todos os cadastros -->
+    {% set novos = [] %}
+    {% for permissao, endpoint, titulo, icone in [
+      ('estoque','novo_pedido','Novo Pedido','fa-cart-shopping'),
+      ('ferramentas','nova_ferramenta','Nova Ferramenta','fa-wrench'),
+      ('movimentacoes','nova_movimentacao','Nova Movimentação','fa-right-left'),
+      ('cadastros','cadastros_kit_novo','Novo Kit','fa-box-open'),
+      ('estoque','novo_estoque','Novo Item de Estoque','fa-warehouse'),
+      ('obras','nova_obra','Nova Obra','fa-hard-hat'),
+      ('funcionarios','novo_funcionario','Novo Funcionário','fa-user-plus')
+    ] %}
+      {% if can_route(endpoint) %}{% set _ = novos.append((endpoint,titulo,icone)) %}{% endif %}
+    {% endfor %}
+    {% if novos %}
+    <!-- + Novo · dropdown com todos os cadastros -->
     <button class="topbar-new" id="novo-btn" aria-label="Novo item" onclick="togglePanel('novo-panel', this)">
-      <i class="fa fa-plus" aria-hidden="true"></i> Novo
+      <i class="fa fa-plus" aria-hidden="true"></i> <span>Novo</span>
     </button>
+    {% endif %}
     <!-- Theme toggle -->
     <button class="topbar-bell" id="theme-toggle-btn" onclick="toggleTheme()" aria-label="Alternar tema" style="background:none;cursor:pointer">
-      <i class="fa fa-moon" id="theme-icon" aria-hidden="true"></i>
+      <i class="fa fa-moon" id="theme-icon" aria-hidden="true"></i><span class="mobile-action-label">Alternar tema</span>
     </button>
-    <!-- Bell — central de notificações -->
+    <!-- Bell · central de notificações -->
     <div class="topbar-bell" id="bell-btn" role="button" tabindex="0" aria-label="Notificações" onclick="togglePanel('bell-panel', this)">
-      <i class="fa fa-bell" aria-hidden="true"></i>
+      <i class="fa fa-bell" aria-hidden="true"></i><span class="mobile-action-label">Notificações</span>
       <span class="bell-badge" id="bell-badge"></span>
+    </div>
     </div>
   </header>
 
   <!-- ── DROPDOWNS DA TOPBAR ──────────────────────────── -->
   <div id="filters-panel" class="topbar-dropdown" role="menu" aria-label="Filtros da página" style="display:none;width:280px"></div>
-  <div id="novo-panel"    class="topbar-dropdown" role="menu" aria-label="Novo cadastro" style="display:none;width:230px"></div>
+  {% if novos %}
+  <div id="novo-panel" class="topbar-dropdown" role="region" aria-label="Novo cadastro" style="display:none;width:230px">
+    <div class="td-header">Criar novo</div>
+    {% for endpoint, titulo, icone in novos %}
+    <a href="{{ url_for(endpoint) }}" class="td-item"><i class="fa {{ icone }}" aria-hidden="true"></i><span>{{ titulo }}</span></a>
+    {% endfor %}
+  </div>
+  {% endif %}
   <div id="bell-panel"    class="topbar-dropdown" role="region" aria-label="Notificações" style="display:none;width:320px"></div>
 
   <!-- ── SEARCH OVERLAY ───────────────────────────────── -->
@@ -201,13 +274,14 @@
   </div>
 
   <main class="content" id="main" tabindex="-1">
+    <div class="ui-eyebrow">{% if ep in g_oper %}Gestão de operação{% elif ep in g_estoque %}Gestão de estoque{% elif ep in g_obras %}Obras{% elif ep in g_equipe %}Gestão de funcionários{% else %}Solutions Pinturas{% endif %}</div>
     {% import "macros/_ui.html" as ui %}
     {{ ui.flash_messages() }}
     {% block content %}{% endblock %}
   </main>
 </div>
 
-<!-- Delete confirm modal — Passo 1 -->
+<!-- Delete confirm modal · Passo 1 -->
 <div class="modal-overlay" id="del-modal" role="dialog" aria-modal="true" aria-labelledby="del-modal-title">
   <div class="modal-box">
     <div class="modal-icon"><i class="fa fa-triangle-exclamation" aria-hidden="true" style="color:var(--amber);font-size:28px"></i></div>
@@ -219,7 +293,7 @@
     </div>
   </div>
 </div>
-<!-- Delete confirm modal — Passo 2 (confirmação final) -->
+<!-- Delete confirm modal · Passo 2 (confirmação final) -->
 <div class="modal-overlay" id="del-modal-2" role="dialog" aria-modal="true" aria-labelledby="del-modal-2-title">
   <div class="modal-box">
     <div class="modal-icon"><i class="fa fa-trash" aria-hidden="true" style="color:var(--red);font-size:28px"></i></div>
@@ -229,7 +303,7 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <div class="modal-actions">
         <button type="button" class="btn-ob-outline" onclick="document.getElementById('del-modal-2').classList.remove('open')">Cancelar</button>
-        <button type="submit" class="btn-red" style="background:#CC2E26;color:#fff;border-color:#CC2E26"><i class="fa fa-trash"></i> Excluir definitivamente</button>
+        <button type="submit" id="del-confirm-button" class="btn-red" style="background:#CC2E26;color:#fff;border-color:#CC2E26"><i class="fa fa-trash"></i> Excluir definitivamente</button>
       </div>
     </form>
   </div>
@@ -253,6 +327,8 @@
   });
 })();
 </script>
+<script src="{{ url_for('static', filename='js/interface.js') }}?v={{ asset_v }}" defer></script>
+<script src="{{ url_for('static', filename='js/visual.js') }}?v={{ asset_v }}" defer></script>
 {% block extra_js %}{% endblock %}
 </body>
 </html>

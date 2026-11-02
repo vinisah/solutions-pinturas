@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% block title %}{{ acao }} diário{% endblock %}
+{% block topbar_title %}Conferir diário{% endblock %}
+{% block content %}
+<div class="ph"><h1>{{ acao }} diário {{ d.numero }}</h1>
+<p>{{ d.obra_nome }} · {{ d.data|data_br }} · Situação atual: {{ d.status }}</p></div>
+<div class="form-card">
+  <p>Confira o conteúdo antes de confirmar. Se o diário mudar depois de abrir esta página, será necessário revisar novamente.</p>
+  <p>{% if can_route('diario_detalhe') %}<a href="{{ url_for('diario_detalhe', id_=d.id) }}">Consultar o diário completo e suas fotos</a>{% endif %}</p>
+  <p>{{ d.servicos|length }} serviço(s), {{ d.efetivo|length }} integrante(s), {{ d.materiais|length }} material(is), {{ d.pendencias|length }} pendência(s) e {{ d.fotos|length }} foto(s).</p>
+  {% if d.resumo %}<p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ d.resumo }}</p>{% endif %}
+  {% if acao == 'Duplicar' %}
+  <p>Será criado um rascunho com a data de hoje e a base de serviços, efetivo e materiais. Fotos e pendências não serão copiadas. Horários, clima e conferências de segurança precisam ser preenchidos novamente.</p>
+  <p>Os funcionários vinculados precisam estar ativos. O novo rascunho usará os nomes atuais do cadastro, preservando os nomes do diário original.</p>
+  {% endif %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="operacao_token" value="{{ operacao_token }}">
+    <input type="hidden" name="versao" value="{{ versao }}">
+    {% if acao in ['Aprovar','Pedir correção'] %}
+    <label for="observacao-revisao" class="form-label">{{ 'Motivo da correção *' if acao == 'Pedir correção' else 'Observação da aprovação (opcional)' }}</label>
+    <textarea id="observacao-revisao" name="obs" class="form-control" rows="4" maxlength="3000" {{ 'required' if acao == 'Pedir correção' else '' }}>{{ obs }}</textarea>
+    {% endif %}
+    <div class="d-flex flex-wrap gap-2 mt-3">
+      <button type="submit" class="btn-ob">Confirmar: {{ acao|lower }}</button>
+      <a href="{{ request.path }}" class="btn-ob-outline">Reabrir para conferir</a>
+      {% if can_route('diario_detalhe') %}<a href="{{ url_for('diario_detalhe', id_=d.id) }}" class="btn-ob-outline">Cancelar</a>{% endif %}
+    </div>
+  </form>
+</div>
+{% endblock %}

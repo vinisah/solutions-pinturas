@@ -1,335 +1,105 @@
 {% extends "base.html" %}
 {% block title %}Dashboard{% endblock %}
-{% block topbar_title %}Dashboard de Logística{% endblock %}
-{% block extra_head %}
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-{% endblock %}
-
+{% block topbar_title %}Resumo executivo{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v={{ asset_v }}">{% endblock %}
 {% block content %}
-{% set mov_at    = stats.movs_ativas|default(0) %}
-{% set obras_and = stats.obras_ativas|default(0) %}
-{% set est_crit  = stats.estoque_critico|default(0) %}
-{% set f_total   = stats.total_ferramentas|default(0) %}
-{% set f_uso     = stats.ferramentas_em_uso|default(0) %}
-{% set f_manut   = stats.ferramentas_manut|default(0) %}
-{% set f_disp    = f_total - f_uso - f_manut %}
+{% set s = painel.stats %}
+{% set dist = painel.distribuicao %}
+{% set tem_prioridades = painel.reposicao is not none or painel.manutencao is not none %}
+<div class="executive-dashboard">
+  <header class="dash-hero">
+    <div class="dash-hero-top">
+      <div><p class="dash-eyebrow">Solutions Pinturas</p><h1>Panorama da operação</h1><p class="dash-date">Resumo executivo · {{ painel.data }}</p></div>
+      {% if can_route('nova_movimentacao') %}<a class="dash-primary" href="{{ url_for('nova_movimentacao') }}"><i class="fa fa-plus" aria-hidden="true"></i> Nova movimentação</a>{% endif %}
+    </div>
+    {% if dist is not none or can('ferramentas.ver') or can('obras.ver') %}
+    <div class="dash-hero-stats">
+      {% if dist is not none %}<div><strong data-metric="em-campo">{{ dist.total }}</strong><span>ferramentas em campo</span><small>com retirada ativa identificada</small></div>
+      {% elif can('ferramentas.ver') %}<div><strong>{{ s.ferramentas_em_uso }}</strong><span>cadastradas em uso</span></div>{% endif %}
+      {% if can('ferramentas.ver') %}<div><strong data-metric="disponiveis">{{ s.ferramentas_disponiveis }}</strong><span>ferramentas disponíveis</span><small>conforme o cadastro atual</small></div>{% endif %}
+      {% if can('obras.ver') %}<div><strong data-metric="obras">{{ s.obras_ativas }}</strong><span>obras em andamento</span><small>{{ s.total_obras }} obras cadastradas</small></div>{% endif %}
+    </div>
+    {% else %}<p class="dash-welcome">Acesse as funções liberadas para seu perfil pelo menu.</p>{% endif %}
+  </header>
 
-<!-- Alert Strip -->
-<div class="alert-strip">
-  <div class="alert-card red">
-    <div class="alert-icon"><i class="fa fa-triangle-exclamation"></i></div>
-    <div class="alert-body">
-      <div class="alert-title">{{ mov_at }} movimentaç{{ 'ões ativas' if mov_at != 1 else 'ão ativa' }}</div>
-      <div class="alert-sub">Ferramentas fora do depósito</div>
-    </div>
-    <a href="{{ url_for('movimentacoes') }}" class="alert-action">Ver →</a>
-  </div>
-  <div class="alert-card yellow">
-    <div class="alert-icon"><i class="fa fa-boxes-stacked"></i></div>
-    <div class="alert-body">
-      <div class="alert-title">{{ est_crit }} iten{{ 's' if est_crit != 1 }} abaixo do mínimo</div>
-      <div class="alert-sub">Estoque crítico — ação necessária</div>
-    </div>
-    <a href="{{ url_for('estoque') }}" class="alert-action">Repor →</a>
-  </div>
-  <div class="alert-card blue">
-    <div class="alert-icon"><i class="fa fa-hard-hat"></i></div>
-    <div class="alert-body">
-      <div class="alert-title">{{ obras_and }} obra{{ 's' if obras_and != 1 }} em andamento</div>
-      <div class="alert-sub">{{ stats.total_obras|default(0) }} obras no total</div>
-    </div>
-    <a href="{{ url_for('obras') }}" class="alert-action">Detalhes →</a>
-  </div>
-  {% if manutencao_stats and manutencao_stats.atrasadas|default(0) > 0 %}
-  <div class="alert-card red">
-    <div class="alert-icon"><i class="fa fa-screwdriver-wrench"></i></div>
-    <div class="alert-body">
-      <div class="alert-title">{{ manutencao_stats.atrasadas }} manutenção(ões) acima de 15 dias</div>
-      <div class="alert-sub">Máquinas aguardando conclusão</div>
-    </div>
-    <a href="{{ url_for('manutencoes') }}" class="alert-action">Ver →</a>
-  </div>
-  {% endif %}
-</div>
+  {% if can('ferramentas.ver') %}<div class="dash-summary"><span><b>{{ s.total_ferramentas }}</b> ferramentas cadastradas</span><span><b>{{ s.ferramentas_manut }}</b> em manutenção</span><span><b>{{ s.ferramentas_para_pecas }}</b> para peças</span></div>{% endif %}
 
-<!-- KPI Cards -->
-<div class="kpi-grid mb-4">
-  <div class="kpi-card amber">
-    <div class="kpi-top">
-      <div class="kpi-label-top">Total de Ferramentas</div>
-      <div class="kpi-icon-box"><i class="fa fa-wrench"></i></div>
-    </div>
-    <div class="kpi-num">{{ f_total }}</div>
-    <span class="kpi-delta up"><i class="fa fa-arrow-up"></i> {{ f_disp }}</span>
-    <span class="kpi-delta-text">disponíveis</span>
-  </div>
-  <div class="kpi-card green">
-    <div class="kpi-top">
-      <div class="kpi-label-top">Ferramentas Disponíveis</div>
-      <div class="kpi-icon-box"><i class="fa fa-circle-check"></i></div>
-    </div>
-    <div class="kpi-num">{{ f_disp if f_disp >= 0 else 0 }}</div>
-    <span class="kpi-delta up"><i class="fa fa-arrow-up"></i> pronto</span>
-    <span class="kpi-delta-text">para uso</span>
-  </div>
-  <div class="kpi-card blue">
-    <div class="kpi-top">
-      <div class="kpi-label-top">Em Campo</div>
-      <div class="kpi-icon-box"><i class="fa fa-truck"></i></div>
-    </div>
-    <div class="kpi-num">{{ f_uso }}</div>
-    <span class="kpi-delta neutral"><i class="fa fa-clock"></i> +{{ mov_at }}</span>
-    <span class="kpi-delta-text">movimentações</span>
-  </div>
-  <div class="kpi-card red">
-    <div class="kpi-top">
-      <div class="kpi-label-top">Manutenção / Críticos</div>
-      <div class="kpi-icon-box"><i class="fa fa-triangle-exclamation"></i></div>
-    </div>
-    <div class="kpi-num">{{ f_manut + est_crit }}</div>
-    {% if f_manut + est_crit > 0 %}
-    <span class="kpi-delta down"><i class="fa fa-circle-exclamation"></i> {{ f_manut + est_crit }} atenção</span>
-    {% else %}
-    <span class="kpi-delta up"><i class="fa fa-circle-check"></i> tudo ok</span>
+  {% if dist is not none or tem_prioridades %}
+  <div class="dash-main-grid {{ 'dash-single' if dist is none or not tem_prioridades }}">
+    {% if dist is not none %}
+    <section class="dash-panel" aria-labelledby="dash-distribution-title">
+      <div class="dash-panel-head"><div><h2 id="dash-distribution-title">Ferramentas por destino</h2><p>Somente retiradas ativas · cada ferramenta contada uma vez</p></div></div>
+      <div class="dash-sites">
+      {% for destino in dist.destinos %}
+        <div class="dash-site"><div><span>{{ destino.nome }}</span><strong>{{ destino.quantidade }}</strong></div><div class="dash-site-track" aria-hidden="true"><span style="width:{{ destino.percentual }}%"></span></div></div>
+      {% else %}<p class="dash-empty">Nenhuma ferramenta com retirada ativa identificada.</p>{% endfor %}
+      </div>
+      {% if dist.duplicadas or dist.registros_inconsistentes or dist.sem_retirada %}
+      <details class="dash-data-notice"><summary>Vínculos que precisam de conferência</summary><ul>
+        {% if dist.duplicadas %}<li>{{ dist.duplicadas }} ferramenta(s) com mais de uma retirada ativa; contadas uma vez.</li>{% endif %}
+        {% if dist.registros_inconsistentes %}<li>{{ dist.registros_inconsistentes }} registro(s) ativo(s) sem ferramenta cadastrada em uso; fora da distribuição.</li>{% endif %}
+        {% if dist.sem_retirada %}<li>{{ dist.sem_retirada }} ferramenta(s) cadastrada(s) em uso sem retirada ativa; fora da distribuição.</li>{% endif %}
+      </ul></details>{% endif %}
+      <a class="dash-text-link" href="{{ url_for('movimentacoes') }}">Ver movimentações <i class="fa fa-arrow-right" aria-hidden="true"></i></a>
+    </section>
+    {% endif %}
+
+    {% if tem_prioridades %}
+    <section class="dash-panel" aria-labelledby="dash-priorities-title">
+      <div class="dash-panel-head"><div><h2 id="dash-priorities-title">Prioridades</h2><p>O que pede atenção na operação</p></div></div>
+      {% if painel.reposicao is not none %}
+      {% set n = painel.reposicao|sum(attribute='quantidade') %}
+      <div class="dash-priority"><span class="dash-priority-icon"><i class="fa fa-boxes-stacked" aria-hidden="true"></i></span><div><h3>{{ 'Reposição de estoque' if n else 'Estoque acima do mínimo' }}</h3><p>{{ n }} {{ 'item' if n == 1 else 'itens' }} no mínimo ou abaixo</p><div class="dash-stock-links">{% for r in painel.reposicao %}<a href="{{ url_for(r.endpoint, situacao='critico') }}">{{ r.titulo }} <b>{{ r.quantidade }}</b></a>{% endfor %}</div></div></div>
+      {% endif %}
+      {% if painel.manutencao is not none %}
+      <a class="dash-priority dash-priority-link" href="{{ url_for('manutencoes') }}"><span class="dash-priority-icon {{ 'dash-danger' if painel.manutencao.atrasadas }}"><i class="fa fa-screwdriver-wrench" aria-hidden="true"></i></span><div><h3>{{ 'Revisar manutenções' if painel.manutencao.atrasadas else 'Acompanhar manutenções' }}</h3><p>{{ painel.manutencao.atrasadas }} há mais de 15 dias · {{ painel.manutencao.abertas }} aberta(s)</p></div><i class="fa fa-chevron-right" aria-hidden="true"></i></a>
+      {% endif %}
+      {% if painel.epi_pendentes is not none and painel.epi_pendentes > 0 %}
+      <a class="dash-priority dash-priority-link" href="{{ url_for('estoque_epis',aba='entregas',documentos='pendentes') }}"><span class="dash-priority-icon"><i class="fa fa-shield-halved" aria-hidden="true"></i></span><div><h3>Comprovantes de EPI</h3><p>{{ painel.epi_pendentes }} nova(s) entrega(s) sem comprovante</p></div><i class="fa fa-chevron-right" aria-hidden="true"></i></a>
+      {% endif %}
+      {% if painel.financeiro is not none %}<div class="dash-cost"><p>Custo de manutenção · {{ painel.ano }}</p><strong>{{ painel.financeiro.custo_ano|brl }}</strong><small>Manutenções concluídas no ano</small></div>{% endif %}
+    </section>
     {% endif %}
   </div>
+  {% endif %}
+
+  {% if dist is not none %}
+  <section class="dash-panel dash-recent" aria-labelledby="dash-activity-title">
+    <div class="dash-panel-head"><div><h2 id="dash-activity-title">Movimentação recente</h2><p>Saídas e devoluções pela data do evento</p></div><a class="dash-text-link" href="{{ url_for('historico_movimentacoes') }}">Ver histórico <i class="fa fa-arrow-right" aria-hidden="true"></i></a></div>
+    <div class="dash-events">
+    {% for m in painel.atividade %}
+      <article class="dash-event">
+        <span class="dash-event-icon"><i class="fa {{ 'fa-arrow-down' if m.evento == 'Devolução' else 'fa-arrow-up' }}" aria-hidden="true"></i></span>
+        <div class="dash-event-name"><h3>{{ m.ferramenta_desc or 'Ferramenta não identificada' }}</h3><p>{{ m.quando }} · {{ m.responsavel_nome or 'Responsável não informado' }}</p></div>
+        <div class="dash-event-place"><strong>{{ m.local }}</strong><small>{{ m.contexto }}</small></div>
+        <span class="dash-event-badge {{ 'dash-return' if m.evento == 'Devolução' }}">{{ m.evento }}</span>
+      </article>
+    {% else %}<p class="dash-empty">Nenhuma movimentação com data válida disponível.</p>{% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% if can('ferramentas.ver') or painel.meses is not none or painel.financeiro is not none %}
+  <details class="dash-details">
+    <summary><span><i class="fa fa-chart-column" aria-hidden="true"></i> Indicadores detalhados</span><span class="dash-details-hint">Distribuição, evolução e manutenção</span></summary>
+    <div class="dash-details-content">
+      {% if can('ferramentas.ver') %}
+      {% set outros = s.total_ferramentas - s.ferramentas_disponiveis - s.ferramentas_em_uso - s.ferramentas_manut - s.ferramentas_para_pecas %}
+      <section class="dash-panel"><h2>Situação do cadastro de ferramentas</h2><p class="dash-section-note">Estados registrados no cadastro; podem exigir conferência com as retiradas.</p><dl class="dash-status-list">{% for label, value in [('Disponíveis',s.ferramentas_disponiveis),('Em uso',s.ferramentas_em_uso),('Manutenção',s.ferramentas_manut),('Para peças',s.ferramentas_para_pecas),('Outros / a conferir',outros)] %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl></section>
+      {% endif %}
+      {% if painel.meses is not none %}
+      <section class="dash-panel" id="dashboard-months"><div class="dash-panel-head"><div><h2>Movimentações por mês · {{ painel.ano }}</h2><p>Saídas pela retirada e retornos pela data efetiva da devolução, no horário de Brasília.</p></div></div><div class="dash-chart-legend"><span><i></i>Saídas</span><span><i class="dash-chart-return"></i>Retornos</span></div><div class="dash-months" aria-label="Saídas e retornos mensais">{% for mes in painel.meses %}<div class="dash-month"><div class="dash-month-values"><span aria-label="{{ mes.nome }}: {{ mes.saidas }} saídas">{{ mes.saidas }}</span><span aria-label="{{ mes.nome }}: {{ mes.retornos }} retornos">{{ mes.retornos }}</span></div><div class="dash-month-bars" aria-hidden="true"><div><span style="height:{{ mes.altura_saida }}%"></span></div><div><span class="dash-chart-return" style="height:{{ mes.altura_retorno }}%"></span></div></div><strong>{{ mes.nome }}</strong></div>{% endfor %}</div>{% if painel.retornos_sem_data %}<p class="dash-section-note">{{ painel.retornos_sem_data }} devolução(ões) em todo o histórico não têm data confiável e não entram no gráfico de retornos.</p>{% endif %}</section>
+      {% endif %}
+      {% if painel.financeiro is not none %}
+      <section class="dash-panel"><div class="dash-panel-head"><div><h2>Indicadores de manutenção</h2><p>Tempo médio de manutenção concluída: {{ painel.financeiro.media_dias|numero_br(1) }} dia(s)</p></div><a class="dash-text-link" href="{{ url_for('manutencoes') }}">Ver manutenções <i class="fa fa-arrow-right" aria-hidden="true"></i></a></div><div class="dash-maintenance-ranking">{% for m in painel.financeiro.ranking %}<div><strong>{{ m.ferramenta_label or 'Ferramenta não identificada' }}</strong><span>{{ m.vezes_manutencao }} registro(s) · {{ m.media_dias|numero_br(1) }} dia(s) em média</span><b>{{ m.custo_total|brl }}</b></div>{% else %}<p class="dash-empty">Nenhuma manutenção registrada.</p>{% endfor %}</div></section>
+      {% endif %}
+    </div>
+  </details>
+  {% endif %}
+
+  {% if dist is none and not tem_prioridades and not can('ferramentas.ver') and not can('obras.ver') %}
+  <section class="dash-panel dash-access"><h2>Seus módulos</h2><p>As informações exibidas acompanham as permissões da sua conta.</p><div>{% for endpoint, label in [('pedidos','Pedidos'),('diarios','Diário de Obras'),('funcionarios','Funcionários'),('clientes','Clientes'),('equipes','Equipes'),('kits','Kits'),('relatorios','Relatórios')] %}{% if can_route(endpoint) %}<a class="btn-ob-outline" href="{{ url_for(endpoint) }}">{{ label }}</a>{% endif %}{% endfor %}</div></section>
+  {% endif %}
+  <footer class="dash-footer"><span>Resumo conforme os acessos do seu perfil</span><span>Solutions · Logística e gestão</span></footer>
 </div>
-
-<!-- Indicadores de manutenção -->
-{% if manutencao_stats %}
-<div class="tcard mb-4">
-  <div class="tcard-header">
-    <div>
-      <div class="tcard-title"><i class="fa fa-screwdriver-wrench me-2" style="color:var(--amber)"></i>Indicadores de manutenção</div>
-      <div class="tcard-sub">Custos, tempo parado e reincidência para apoiar decisões de troca ou reparo</div>
-    </div>
-    <a href="{{ url_for('manutencoes') }}" class="btn-ob-outline btn-ob-sm">Ver manutenções</a>
-  </div>
-  <div class="tcard-body">
-    <div class="grid-4 mb-4">
-      <div style="padding:14px;border:1px solid var(--gray-200);border-radius:10px">
-        <div style="font-size:.7rem;text-transform:uppercase;letter-spacing:.7px;color:var(--gray-400)">Custo em {{ now_year }}</div>
-        <div style="font-size:1.35rem;font-weight:750;color:var(--gray-900);margin-top:4px">{{ manutencao_stats.custo_ano|brl }}</div>
-      </div>
-      <div style="padding:14px;border:1px solid var(--gray-200);border-radius:10px">
-        <div style="font-size:.7rem;text-transform:uppercase;letter-spacing:.7px;color:var(--gray-400)">Máquinas paradas</div>
-        <div style="font-size:1.35rem;font-weight:750;color:var(--amber-dark);margin-top:4px">{{ manutencao_stats.abertas }}</div>
-      </div>
-      <div style="padding:14px;border:1px solid var(--gray-200);border-radius:10px">
-        <div style="font-size:.7rem;text-transform:uppercase;letter-spacing:.7px;color:var(--gray-400)">Acima de 15 dias</div>
-        <div style="font-size:1.35rem;font-weight:750;color:{{ 'var(--red)' if manutencao_stats.atrasadas else 'var(--green)' }};margin-top:4px">{{ manutencao_stats.atrasadas }}</div>
-      </div>
-      <div style="padding:14px;border:1px solid var(--gray-200);border-radius:10px">
-        <div style="font-size:.7rem;text-transform:uppercase;letter-spacing:.7px;color:var(--gray-400)">Tempo médio</div>
-        <div style="font-size:1.35rem;font-weight:750;color:var(--gray-900);margin-top:4px">{{ '%.1f'|format(manutencao_stats.media_dias|float) }} dia(s)</div>
-      </div>
-    </div>
-    <div style="font-size:.78rem;font-weight:700;color:var(--gray-700);margin-bottom:8px">Máquinas com mais ocorrências</div>
-    <div class="table-responsive">
-      <table class="table mb-0">
-        <thead><tr><th>Máquina</th><th>Vezes na manutenção</th><th>Custo acumulado</th><th>Tempo médio</th></tr></thead>
-        <tbody>
-          {% for m in manutencao_stats.ranking %}
-          <tr>
-            <td><strong>{{ m.ferramenta_label }}</strong></td>
-            <td><span class="bs {{ 'bs-manutencao' if m.vezes_manutencao|int > 1 else 'bs-concluida' }}">{{ m.vezes_manutencao }} vez(es)</span></td>
-            <td>{{ m.custo_total|brl }}</td>
-            <td>{{ '%.1f'|format(m.media_dias|float) }} dia(s)</td>
-          </tr>
-          {% else %}
-          <tr><td colspan="4"><div class="empty-state"><i class="fa fa-circle-check"></i><p>Nenhuma manutenção registrada</p></div></td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </div>
-</div>
-{% endif %}
-
-<!-- Charts + Tables Row -->
-<div style="display:grid;grid-template-columns:1fr 320px;gap:14px;margin-bottom:18px">
-
-  <!-- Bar Chart — dados reais por mês -->
-  <div class="tcard">
-    <div class="tcard-header">
-      <div>
-        <div class="tcard-title">Movimentações por mês — {{ now_year|default(2026) }}</div>
-        <div class="tcard-sub">Saídas vs. retornos (dados reais)</div>
-      </div>
-      <div style="display:flex;align-items:center;gap:14px">
-        <div style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--gray-400)">
-          <span style="width:10px;height:10px;border-radius:2px;background:var(--amber);display:inline-block"></span> Saídas
-        </div>
-        <div style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--gray-400)">
-          <span style="width:10px;height:10px;border-radius:2px;background:rgba(0,122,255,.35);display:inline-block"></span> Retornos
-        </div>
-      </div>
-    </div>
-    <div class="tcard-body">
-      <canvas id="barChart" height="150"></canvas>
-    </div>
-  </div>
-
-  <!-- Donut Chart -->
-  <div class="tcard">
-    <div class="tcard-header">
-      <div>
-        <div class="tcard-title">Status das ferramentas</div>
-        <div class="tcard-sub">Distribuição atual</div>
-      </div>
-    </div>
-    <div class="tcard-body" style="display:flex;flex-direction:column;align-items:center;gap:16px">
-      <div style="position:relative;width:140px;height:140px">
-        <canvas id="donutChart" width="140" height="140"></canvas>
-        <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none">
-          <div style="font-size:22px;font-weight:700;color:var(--gray-900)">{{ f_total }}</div>
-          <div style="font-size:10px;color:var(--gray-400)">total</div>
-        </div>
-      </div>
-      <div style="width:100%;display:flex;flex-direction:column;gap:10px" id="donut-legend"></div>
-    </div>
-  </div>
-
-</div>
-
-<!-- Recent table -->
-<div class="tcard">
-  <div class="tcard-header">
-    <div>
-      <div class="tcard-title">Movimentações recentes</div>
-      <div class="tcard-sub">{{ mov_at }} ativas este período</div>
-    </div>
-    <div class="tab-filters">
-      <a href="{{ url_for('movimentacoes') }}" class="tab-btn active">Todas</a>
-      <a href="{{ url_for('movimentacoes', status='Ativa') }}" class="tab-btn">Ativas</a>
-      <a href="{{ url_for('movimentacoes', status='Concluída') }}" class="tab-btn">Concluídas</a>
-    </div>
-  </div>
-  <div style="overflow-x:auto">
-    <table class="tbl">
-      <thead>
-        <tr>
-          <th>Ferramenta</th><th>Origem</th><th>Destino</th>
-          <th>Responsável</th><th>Data</th><th>Status</th><th>Ações</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for m in movs_recentes %}
-        <tr>
-          <td><span class="code">{{ m.ferramenta_desc }}</span></td>
-          <td class="text-muted">{{ m.origem }}</td>
-          <td style="font-weight:600">{{ m.destino }}</td>
-          <td>{{ m.responsavel_nome }}</td>
-          <td class="text-muted">{{ m.data }}</td>
-          <td>
-            <span class="bs {{ 'bs-emuso' if m.status=='Ativa' else 'bs-concluida' }}">{{ m.status }}</span>
-          </td>
-          <td>
-            {% if m.status == 'Ativa' %}
-            <form method="post" action="{{ url_for('concluir_movimentacao', id_=m.id) }}" style="display:inline"
-                  onsubmit="return confirm('Confirmar retorno — ferramenta volta à origem?')">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <button type="submit" class="tbl-action" style="background:none;border:none;cursor:pointer;padding:0;color:var(--green)">
-                <i class="fa fa-check"></i>
-              </button>
-            </form>
-            {% endif %}
-          </td>
-        </tr>
-        {% else %}
-        <tr><td colspan="7"><div class="empty-state"><i class="fa fa-right-left"></i><p>Nenhuma movimentação registrada</p></div></td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
-
-<!-- Quick actions -->
-<div class="tcard mt-4">
-  <div class="tcard-header">
-    <span class="tcard-title"><i class="fa fa-bolt me-2" style="color:var(--amber)"></i>Ações Rápidas</span>
-  </div>
-  <div class="tcard-body" style="display:flex;flex-wrap:wrap;gap:8px">
-    <a href="{{ url_for('nova_movimentacao') }}" class="btn-ob"><i class="fa fa-right-left"></i> Nova Movimentação</a>
-    <a href="{{ url_for('nova_ferramenta') }}" class="btn-ob-outline"><i class="fa fa-wrench"></i> Nova Ferramenta</a>
-    <a href="{{ url_for('nova_obra') }}" class="btn-ob-outline"><i class="fa fa-hard-hat"></i> Nova Obra</a>
-    <a href="{{ url_for('novo_funcionario') }}" class="btn-ob-outline"><i class="fa fa-user-plus"></i> Novo Funcionário</a>
-    <a href="{{ url_for('novo_estoque') }}" class="btn-ob-outline"><i class="fa fa-plus"></i> Item no Estoque</a>
-    <a href="{{ url_for('cadastros_kit_novo') }}" class="btn-ob-outline"><i class="fa fa-box-open"></i> Novo Kit</a>
-  </div>
-</div>
-{% endblock %}
-
-{% block extra_js %}
-<script nonce="{{ csp_nonce }}">
-(function(){
-  // Bar chart — dados reais via API
-  const MESES = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
-  const bctx = document.getElementById('barChart').getContext('2d');
-  const barChart = new Chart(bctx, {
-    type:'bar',
-    data:{ labels: MESES, datasets:[
-      { label:'Saídas',   data: new Array(12).fill(0), backgroundColor:'#F5A623', borderRadius:4, borderSkipped:false },
-      { label:'Retornos', data: new Array(12).fill(0), backgroundColor:'rgba(0,122,255,.35)', borderRadius:4, borderSkipped:false }
-    ]},
-    options:{
-      responsive:true, maintainAspectRatio:true,
-      plugins:{
-        legend:{display:false},
-        tooltip:{ backgroundColor:'#111', titleColor:'#fff', bodyColor:'rgba(255,255,255,.7)', cornerRadius:8, padding:10 }
-      },
-      scales:{
-        x:{ grid:{display:false}, border:{display:false}, ticks:{color:'#8E8E93', font:{size:11}} },
-        y:{ grid:{color:'rgba(0,0,0,.04)'}, border:{display:false}, ticks:{color:'#8E8E93', font:{size:11}, stepSize:1, precision:0} }
-      }
-    }
-  });
-  fetch('/api/dashboard/movs-por-mes')
-    .then(r => r.json())
-    .then(function(data) {
-      barChart.data.datasets[0].data = data.map(d => d.saidas);
-      barChart.data.datasets[1].data = data.map(d => d.retornos);
-      barChart.update();
-    }).catch(function(){});
-
-  // Donut chart
-  const dctx = document.getElementById('donutChart').getContext('2d');
-  const _fTotal = {{ stats.total_ferramentas|default(0) }};
-  const _fUso   = {{ stats.ferramentas_em_uso|default(0) }};
-  const _fManut = {{ stats.ferramentas_manut|default(0) }};
-  const _fDisp  = Math.max(0, _fTotal - _fUso - _fManut);
-  const donutData = [
-    { label:'Disponível', value: _fDisp,  color:'#34C759' },
-    { label:'Em Uso',     value: _fUso,   color:'#007AFF' },
-    { label:'Manutenção', value: _fManut, color:'#F5A623' },
-  ];
-  const total = donutData.reduce((s,d)=>s+d.value,0)||1;
-  new Chart(dctx, {
-    type:'doughnut',
-    data:{
-      labels: donutData.map(d=>d.label),
-      datasets:[{ data:donutData.map(d=>d.value), backgroundColor:donutData.map(d=>d.color), borderWidth:2, borderColor:'#fff', hoverOffset:4 }]
-    },
-    options:{ cutout:'72%', plugins:{legend:{display:false}, tooltip:{backgroundColor:'#111',cornerRadius:8}} }
-  });
-
-  // Legend
-  const leg = document.getElementById('donut-legend');
-  donutData.forEach(d => {
-    const pct = Math.round((d.value/total)*100);
-    leg.innerHTML += `
-      <div>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
-          <div style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500">
-            <span style="width:8px;height:8px;border-radius:50%;background:${d.color};display:inline-block"></span>${d.label}
-          </div>
-          <span style="font-size:12px;font-weight:700;color:var(--gray-900)">${d.value}</span>
-        </div>
-        <div style="height:3px;border-radius:2px;background:var(--gray-200)">
-          <div style="height:100%;border-radius:2px;background:${d.color};width:${pct}%"></div>
-        </div>
-      </div>`;
-  });
-})();
-</script>
 {% endblock %}

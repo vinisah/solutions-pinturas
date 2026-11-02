@@ -7,9 +7,11 @@ Cada fixture isola o teste do estado real:
 - csrf_token: extrai CSRF da sessão do client
 """
 import os
+import secrets
 import sys
-import shutil
 import tempfile
+import sqlite3
+from pathlib import Path
 import pytest
 
 # Garante que o root do projeto esteja no sys.path antes de importar app/db.
@@ -17,52 +19,65 @@ HERE      = os.path.dirname(os.path.abspath(__file__))
 ROOT      = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 
-ADMIN_PASSWORD = "TestAdmin@2026!"
-os.environ.setdefault("ADMIN_PASSWORD", ADMIN_PASSWORD)
+ADMIN_PASSWORD = "TesteA1!" + secrets.token_urlsafe(24)
+os.environ["ADMIN_PASSWORD"] = ADMIN_PASSWORD
 
-# Snapshot pristino de data.db por sessão: testes copiam dele (não do data.db
-# vivo), garantindo isolamento e protegendo o data.db real de escrita acidental.
-_PRISTINE_DB = os.path.join(tempfile.gettempdir(), "sp_pristine_data.db")
-_REAL_DB = os.path.join(ROOT, "data.db")
+# A configuração precisa existir ANTES da coleta: alguns testes importam app/db
+# no nível de módulo. Nunca restaurar um snapshot sobre o banco operacional.
+_SANDBOX = tempfile.TemporaryDirectory(prefix="autonomo_tests_")
+_PRISTINE_DB = os.path.join(_SANDBOX.name, "pristine.db")
+_DEFAULT_DB = os.path.join(_SANDBOX.name, "bootstrap.db")
+os.environ["AUTONOMO_DATABASE"] = _DEFAULT_DB
+os.environ["AUTONOMO_UPLOADS"] = os.path.join(_SANDBOX.name, "uploads")
+os.environ["SECRET_KEY"] = secrets.token_hex(32)
+os.environ.pop("BEHIND_PROXY", None)
+os.environ.pop("FLASK_FORCE_HTTPS", None)
+os.environ.pop("FLASK_ENV", None)
+
+
+def _sqlite_snapshot(source, destination):
+    """Inclui páginas do WAL e abre a origem exclusivamente para leitura."""
+    origin = sqlite3.connect(Path(source).resolve().as_uri() + "?mode=ro", uri=True)
+    target = sqlite3.connect(destination)
+    try:
+        origin.backup(target)
+    finally:
+        target.close()
+        origin.close()
+
+
+_source = os.path.join(ROOT, "data.db")
+if os.path.exists(_source):
+    _sqlite_snapshot(_source, _PRISTINE_DB)
+    _sqlite_snapshot(_PRISTINE_DB, _DEFAULT_DB)
+else:
+    import database as _db
+    _db.init_db(seed=False)
+    _sqlite_snapshot(_DEFAULT_DB, _PRISTINE_DB)
 
 
 @pytest.fixture(scope="session", autouse=True)
 def _pristine_data_db():
-    had_real = os.path.exists(_REAL_DB)
-    if had_real:
-        shutil.copy(_REAL_DB, _PRISTINE_DB)
     yield
-    if had_real and os.path.exists(_PRISTINE_DB):
-        shutil.copy(_PRISTINE_DB, _REAL_DB)
-        try:
-            os.unlink(_PRISTINE_DB)
-        except OSError:
-            pass
+    # Esta pasta contém exclusivamente arquivos criados pelos testes.
+    _SANDBOX.cleanup()
 
 
 # ── Fixtures de DB ─────────────────────────────────────────────────
 @pytest.fixture
 def temp_db_path():
-    """Copia o snapshot pristino de data.db para arquivo temporário. Limpa no teardown."""
-    src = _PRISTINE_DB if os.path.exists(_PRISTINE_DB) else os.path.join(ROOT, "data.db")
-    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-    tmp.close()
-    if os.path.exists(src):
-        shutil.copy(src, tmp.name)
-    else:
-        # Sem data.db → cria do zero via init_db
-        import database as db
-        original_path = db.DB_PATH
-        db.DB_PATH = tmp.name
-        try:
-            db.init_db(seed=False)
-        finally:
-            db.DB_PATH = original_path
-    yield tmp.name
-    try:
-        os.unlink(tmp.name)
-    except OSError:
-        pass
+    """Banco exclusivo por teste, sem cópia de volta para a instalação."""
+    with tempfile.TemporaryDirectory(prefix="case_", dir=_SANDBOX.name) as folder:
+        path = os.path.join(folder, "data.db")
+        _sqlite_snapshot(_PRISTINE_DB, path)
+        yield path
+
+
+@pytest.fixture(autouse=True)
+def _isolate_default_database(monkeypatch, temp_db_path):
+    """Protege inclusive testes que não solicitam conn/client explicitamente."""
+    import database as db
+    monkeypatch.setattr(db, "DB_PATH", temp_db_path)
 
 
 @pytest.fixture

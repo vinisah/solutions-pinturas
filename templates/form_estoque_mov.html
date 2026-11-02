@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ tipo }} de Estoque{% endblock %}
-{% block topbar_title %}{{ tipo }} — {{ item.produto }}{% endblock %}
+{% block topbar_title %}{{ tipo }} · {{ item.produto }}{% endblock %}
 {% block content %}
 
 <div class="ph">
@@ -26,9 +26,9 @@
       <div style="background:var(--gray-100);border-radius:8px;padding:14px 16px;margin-bottom:20px">
         <div style="font-size:11px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">Situação Atual</div>
         <div style="font-size:22px;font-weight:800;color:var(--gray-900);margin-bottom:2px">
-          {{ item.quantidade|float|int }} <span style="font-size:13px;font-weight:500;color:var(--gray-400)">{{ item.unidade }}</span>
+          {{ ('%.2f'|format(item.quantidade|float))|replace('.', ',') }} <span style="font-size:13px;font-weight:500;color:var(--gray-400)">{{ item.unidade }}</span>
         </div>
-        <div style="font-size:12px;color:var(--gray-400)">Mínimo: {{ item.estoque_min|float|int }} {{ item.unidade }}</div>
+        <div style="font-size:12px;color:var(--gray-400)">Mínimo: {{ ('%.2f'|format(item.estoque_min|float))|replace('.', ',') }} {{ item.unidade }}</div>
         {% if item.quantidade|float <= item.estoque_min|float %}
         <div style="margin-top:8px"><span class="bs bs-critico"><i class="fa fa-triangle-exclamation me-1"></i>Estoque Crítico</span></div>
         {% else %}
@@ -38,47 +38,48 @@
 
       <form method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="operacao_token" value="{{ operacao_token }}">
 
         <div class="mb-3">
           <label class="form-label">Quantidade ({{ item.unidade }})</label>
           <input type="number" name="quantidade" class="form-control" step="0.01" min="0.01" required
-                 placeholder="Ex: 10" autofocus
+                 placeholder="Ex: 10" autofocus value="{{ request.form.get('quantidade', '') }}"
                  {% if tipo == 'Saída' %}max="{{ item.quantidade|float }}"{% endif %}>
           {% if tipo == 'Saída' %}
-          <div style="font-size:11px;color:var(--gray-400);margin-top:4px">Disponível: {{ item.quantidade|float|int }} {{ item.unidade }}</div>
+          <div style="font-size:11px;color:var(--gray-400);margin-top:4px">Disponível: {{ ('%.2f'|format(item.quantidade|float))|replace('.', ',') }} {{ item.unidade }}</div>
           {% endif %}
         </div>
 
         {% if tipo == 'Entrada' %}
         <div class="mb-3">
           <label class="form-label">Origem / Fornecedor</label>
-          <input type="text" name="origem" class="form-control" placeholder="Ex: Suvinil, Compra local..." value="Compra">
+          <input type="text" name="origem" class="form-control" placeholder="Ex: Suvinil, Compra local..." value="{{ request.form.get('origem', 'Compra') }}">
         </div>
         {% elif entrega_funcionario %}
         <div class="mb-3">
-          <label class="form-label">{{ 'EPI' if is_epi else 'Uniforme' }} — entregue a (funcionário) *</label>
+          <label class="form-label">{{ 'EPI' if is_epi else 'Uniforme' }} · entregue a (funcionário) *</label>
           <select name="funcionario_id" class="form-select" required>
-            <option value="">— Selecione o funcionário —</option>
+            <option value="">Selecione o funcionário</option>
             {% for f in funcionarios %}
-            <option value="{{ f.id }}">{{ f.nome }}{% if f.funcao %} — {{ f.funcao }}{% endif %}</option>
+            <option value="{{ f.id }}" {{ 'selected' if request.form.get('funcionario_id') == f.id|string }}>{{ f.nome }}{% if f.funcao %} · {{ f.funcao }}{% endif %}</option>
             {% endfor %}
           </select>
           {% if is_epi %}<div style="margin-top:8px;font-size:12px;color:var(--gray-400)">
             <i class="fa fa-shield-halved me-1"></i>CA do EPI:
-            <strong>{{ item.ca or '— não cadastrado —' }}</strong>
-            {% if not item.ca %}<span style="color:var(--red)"> — cadastre o CA no item antes de entregar</span>{% endif %}
+            <strong>{{ item.ca or 'Não cadastrado' }}</strong>
+            {% if not item.ca %}<span style="color:var(--red)"> · cadastre o CA no item antes de entregar</span>{% endif %}
           </div>{% else %}
           <div style="margin-top:8px;font-size:12px;color:var(--gray-400)">
-            <i class="fa fa-shirt me-1"></i>Tamanho: <strong>{{ item.tamanho or '— não cadastrado —' }}</strong>
+            <i class="fa fa-shirt me-1"></i>Tamanho: <strong>{{ item.tamanho or 'Não cadastrado' }}</strong>
           </div>{% endif %}
         </div>
         {% else %}
         <div class="mb-3">
           <label class="form-label">Obra (centro de custo) *</label>
           <select name="obra_id" class="form-select" required>
-            <option value="">— Selecione a obra —</option>
+            <option value="">Selecione a obra</option>
             {% for o in obras %}
-            <option value="{{ o.id }}">{{ o.nome }}{% if o.status %} ({{ o.status }}){% endif %}</option>
+            <option value="{{ o.id }}" {{ 'selected' if request.form.get('obra_id') == o.id|string }}>{{ o.nome }}{% if o.status %} ({{ o.status }}){% endif %}</option>
             {% endfor %}
           </select>
           <div style="margin-top:6px;font-size:11px;color:var(--gray-400)">Todo material que sai vai para uma obra.</div>
@@ -87,7 +88,7 @@
 
         <div class="mb-4">
           <label class="form-label">Referência (opcional)</label>
-          <input type="text" name="referencia" class="form-control" placeholder="NF, pedido, código...">
+          <input type="text" name="referencia" class="form-control" placeholder="NF, pedido, código..." value="{{ request.form.get('referencia', '') }}">
         </div>
 
         <button type="submit" class="btn-ob w-100" style="{% if tipo == 'Saída' %}background:var(--red);color:#fff{% endif %}">
@@ -104,8 +105,11 @@
   {% else %}
   <div class="col-md-12">
     <div class="d-flex gap-2 mb-3">
-      <a href="{{ url_for('estoque_entrada', id_=item.id) }}" class="btn-ob"><i class="fa fa-arrow-down me-1"></i>Nova Entrada</a>
-      <a href="{{ url_for('estoque_saida', id_=item.id) }}" class="btn-ob-outline" style="border-color:var(--red);color:var(--red)"><i class="fa fa-arrow-up me-1"></i>Nova Saída</a>
+      {% if can('estoque.financeiro') or can('estoque.operar') %}
+      {% if can_route('estoque_entrada') %}<a href="{{ url_for('estoque_entrada', id_=item.id) }}" class="btn-ob"><i class="fa fa-arrow-down me-1"></i>Nova Entrada</a>{% endif %}
+      {% if can_route('estoque_saida') %}<a href="{{ url_for('estoque_saida', id_=item.id) }}" class="btn-ob-outline" style="border-color:var(--red);color:var(--red)"><i class="fa fa-arrow-up me-1"></i>Nova Saída</a>{% endif %}
+      {% endif %}
+      {% if can('estoque.ajustar') %}{% if can_route('estoque_ajuste') %}<a href="{{ url_for('estoque_ajuste', id_=item.id) }}" class="btn-ob-outline">Ajustar saldo</a>{% endif %}{% endif %}
       <a href="{{ url_for(voltar_endpoint|default('estoque')) }}" class="btn-ob-outline ms-auto">← Voltar</a>
     </div>
   {% endif %}
@@ -114,30 +118,31 @@
       <div class="tcard-header">
         <div>
           <div class="tcard-title">Histórico de Movimentações</div>
-          <div class="tcard-sub">{{ historico|length }} registro(s) — {{ item.produto }}</div>
+          <div class="tcard-sub">{{ historico|length }} registro(s) · {{ item.produto }}</div>
         </div>
       </div>
       <div class="table-responsive">
         <table class="table mb-0">
           <thead>
-            <tr><th scope="col">Data/Hora</th><th scope="col">Tipo</th><th scope="col">Qtd</th><th scope="col">Origem/Destino</th><th scope="col">Referência</th><th scope="col">Usuário</th></tr>
+            <tr><th scope="col">Data/Hora</th><th scope="col">Tipo</th><th scope="col">Qtd</th><th scope="col">Saldo antes → depois</th><th scope="col">Origem/Destino</th><th scope="col">Referência / motivo</th><th scope="col">Usuário</th></tr>
           </thead>
           <tbody>
             {% for mov in historico %}
             <tr>
-              <td style="font-size:.8rem;color:var(--gray-400)">{{ mov.timestamp[:16].replace('T',' ') if mov.timestamp else '—' }}</td>
+              <td style="font-size:.8rem;color:var(--gray-400)">{{ mov.timestamp|data_hora_br or 'Não informado' }}</td>
               <td>
-                <span class="bs {{ 'bs-ok' if mov.tipo == 'Entrada' else 'bs-critico' }}">
-                  {{ '↓ Entrada' if mov.tipo == 'Entrada' else '↑ Saída' }}
+                <span class="bs {{ 'bs-ok' if mov.tipo == 'Entrada' else 'bs-critico' if mov.tipo == 'Saída' else '' }}">
+                  {{ mov.tipo }}
                 </span>
               </td>
-              <td><strong>{{ mov.quantidade|float|int }} {{ item.unidade }}</strong></td>
-              <td style="font-size:.85rem">{{ mov.origem or '—' }}</td>
-              <td style="font-size:.8rem;color:var(--gray-400)">{{ mov.referencia or '—' }}</td>
-              <td style="font-size:.8rem">{{ mov.usuario or '—' }}</td>
+              <td><strong>{{ mov.quantidade|numero_br }} {{ mov.unidade_snapshot or item.unidade }}</strong></td>
+              <td>{% if mov.saldo_anterior is not none and mov.saldo_posterior is not none %}{{ mov.saldo_anterior|numero_br }} → {{ mov.saldo_posterior|numero_br }}{% else %}Registro anterior ao controle de saldos{% endif %}</td>
+              <td style="font-size:.85rem">{{ mov.origem or 'Não informado' }}</td>
+              <td style="font-size:.8rem;color:var(--gray-400)">{{ mov.referencia or 'Não informado' }}</td>
+              <td style="font-size:.8rem">{{ mov.usuario or 'Não informado' }}</td>
             </tr>
             {% else %}
-            <tr><td colspan="6" class="text-center py-4 text-muted">
+            <tr><td colspan="7" class="text-center py-4 text-muted">
               <i class="fa fa-clock-rotate-left fa-2x mb-2 d-block opacity-25"></i>
               Nenhuma movimentação registrada ainda.
             </td></tr>

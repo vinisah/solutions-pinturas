@@ -1,11 +1,11 @@
-"""pdf_nf — gerador de documento A4 no estilo NOTA FISCAL (reportlab).
+"""pdf_nf. gerador de documento A4 no estilo NOTA FISCAL (reportlab).
 
 Layout limpo, sem enfeites: cabeçalho com dados da empresa + caixa do documento
 (título/número/data), bloco do destinatário, tabela de itens, total e assinaturas.
 Reaproveitado por comprovantes (retirada, kit, saída p/ obra, ficha de EPI).
 
 IMPORTANTE: reportlab é importado SOB DEMANDA (dentro de build_nf_pdf). Importar
-este módulo NÃO exige reportlab instalado — só GERAR um PDF exige. Assim, se a
+este módulo NÃO exige reportlab instalado. só GERAR um PDF exige. Assim, se a
 produção (PythonAnywhere) ainda não tiver `pip install reportlab`, apenas a
 exportação de PDF falha (com erro claro), e o restante do app sobe normal.
 
@@ -23,13 +23,14 @@ def build_nf_pdf(*, titulo, numero, data, dest_titulo, dest_linhas,
                  colunas, linhas, total=None, col_widths_mm=None,
                  rodape=None, assinaturas=None):
     """Monta o PDF e devolve os bytes. Importa reportlab aqui (lazy)."""
+    from html import escape
     from reportlab.lib import colors
     from reportlab.lib.enums import TA_CENTER, TA_RIGHT
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import mm
     from reportlab.platypus import (
-        HRFlowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
+        HRFlowable, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle,
     )
 
     INK = colors.HexColor("#111827")
@@ -59,8 +60,11 @@ def build_nf_pdf(*, titulo, numero, data, dest_titulo, dest_linhas,
     SMALL = ParagraphStyle("small", parent=styles["Normal"], fontName="Helvetica",
                            fontSize=8, textColor=MUTED, leading=11)
 
+    def texto(value):
+        return escape(str(value if value is not None else ''), quote=False).replace('\n', '<br/>')
+
     def _header():
-        emp = [Paragraph(EMPRESA.get("nome_fantasia") or EMPRESA.get("razao_social", ""), H_EMP)]
+        emp = [Paragraph(texto(EMPRESA.get("nome_fantasia") or EMPRESA.get("razao_social", "")), H_EMP)]
         linhas_emp = [
             EMPRESA.get("razao_social", ""),
             f"CNPJ: {EMPRESA.get('cnpj','')}" + (f"  •  {EMPRESA.get('regime')}" if EMPRESA.get("regime") else ""),
@@ -71,12 +75,12 @@ def build_nf_pdf(*, titulo, numero, data, dest_titulo, dest_linhas,
             linhas_emp.append(contato)
         for ln in linhas_emp:
             if ln:
-                emp.append(Paragraph(ln, SUB))
+                emp.append(Paragraph(texto(ln), SUB))
         caixa = Table(
             [[Paragraph("DOCUMENTO", LABEL)],
-             [Paragraph(titulo, DOC_T)],
-             [Paragraph(f"Nº {numero}", DOC_S)],
-             [Paragraph(f"Data: {data}", DOC_S)]],
+             [Paragraph(texto(titulo), DOC_T)],
+             [Paragraph(texto(f"Nº {numero}"), DOC_S)],
+             [Paragraph(texto(f"Data: {data}"), DOC_S)]],
             colWidths=[60 * mm],
             style=TableStyle([
                 ("BOX", (0, 0), (-1, -1), 0.8, LINE),
@@ -92,10 +96,10 @@ def build_nf_pdf(*, titulo, numero, data, dest_titulo, dest_linhas,
                      style=TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
 
     def _dest_box():
-        cells = [[Paragraph(dest_titulo, LABEL)]]
+        cells = [[Paragraph(texto(dest_titulo), LABEL)]]
         for ln in dest_linhas:
             if ln:
-                cells.append([Paragraph(ln, BODY)])
+                cells.append([Paragraph(texto(ln), BODY)])
         return Table(cells, colWidths=[PAGE_W], style=TableStyle([
             ("BOX", (0, 0), (-1, -1), 0.6, LINE),
             ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
@@ -112,13 +116,13 @@ def build_nf_pdf(*, titulo, numero, data, dest_titulo, dest_linhas,
             widths = [first] + [rest] * (n - 1)
         right_cols = {i for i, c in enumerate(colunas)
                       if any(k in c for k in ("R$", "Valor", "Qtd", "Total"))}
-        head = [Paragraph(c, TH) for c in colunas]
+        head = [Paragraph(texto(c), TH) for c in colunas]
         body = []
         for row in linhas:
-            body.append([Paragraph(str(c if c is not None else ""),
+            body.append([Paragraph(texto(c),
                                    TD_R if i in right_cols else TD)
                          for i, c in enumerate(row)])
-        data_rows = [head] + (body or [[Paragraph("—", TD)] + [Paragraph("", TD)] * (n - 1)])
+        data_rows = [head] + (body or [[Paragraph("Não informado", TD)] + [Paragraph("", TD)] * (n - 1)])
         t = Table(data_rows, colWidths=widths, repeatRows=1)
         t.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), BAND),
@@ -134,7 +138,7 @@ def build_nf_pdf(*, titulo, numero, data, dest_titulo, dest_linhas,
     def _assinaturas(labels):
         cols = len(labels)
         cells = [[Paragraph("_" * 34, SMALL) for _ in labels],
-                 [Paragraph(lbl, SMALL) for lbl in labels]]
+                 [Paragraph(texto(lbl), SMALL) for lbl in labels]]
         return Table(cells, colWidths=[PAGE_W / cols] * cols, style=TableStyle([
             ("ALIGN", (0, 0), (-1, -1), "CENTER"),
             ("TOPPADDING", (0, 0), (-1, 0), 22), ("TOPPADDING", (0, 1), (-1, 1), 2),
@@ -154,7 +158,7 @@ def build_nf_pdf(*, titulo, numero, data, dest_titulo, dest_linhas,
     ]
     if total:
         story += [Spacer(1, 6), Table(
-            [[Paragraph(f"<b>{total[0]}</b>", BODY), Paragraph(f"<b>{total[1]}</b>", TD_R)]],
+            [[Paragraph(f"<b>{texto(total[0])}</b>", BODY), Paragraph(f"<b>{texto(total[1])}</b>", TD_R)]],
             colWidths=[PAGE_W - 45 * mm, 45 * mm],
             style=TableStyle([
                 ("BOX", (0, 0), (-1, -1), 0.6, LINE),
@@ -163,11 +167,21 @@ def build_nf_pdf(*, titulo, numero, data, dest_titulo, dest_linhas,
                 ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 8),
             ]),
         )]
+    encerramento = []
     if rodape:
-        story += [Spacer(1, 10), Paragraph(rodape, SMALL)]
+        encerramento += [Spacer(1, 10), Paragraph(texto(rodape), SMALL)]
     if assinaturas:
-        story += [Spacer(1, 6), _assinaturas(assinaturas)]
-    doc.build(story)
+        encerramento += [Spacer(1, 6), _assinaturas(assinaturas)]
+    if encerramento:
+        story.append(KeepTogether(encerramento))
+    def identificar_pagina(canvas, documento):
+        canvas.saveState()
+        legenda = Paragraph(texto(f'{titulo} - Nº {numero} - Página {documento.page}'), SMALL)
+        legenda.wrap(PAGE_W, 12 * mm)
+        legenda.drawOn(canvas, 15 * mm, 6 * mm)
+        canvas.restoreState()
+
+    doc.build(story, onFirstPage=identificar_pagina, onLaterPages=identificar_pagina)
     return buf.getvalue()
 
 
@@ -178,6 +192,8 @@ def build_diario_pdf(d, fotos_paths=None):
     (caminho_absoluto, legenda) das fotos existentes em disco.
     reportlab importado sob demanda (mesma regra de build_nf_pdf).
     """
+    from brasil import data_br
+    from services.relatorios_diarios import percentual_texto, ausencia_pendencias_texto
     from reportlab.lib import colors
     from reportlab.lib.enums import TA_CENTER
     from reportlab.lib.pagesizes import A4
@@ -204,38 +220,35 @@ def build_diario_pdf(d, fotos_paths=None):
     DOC_S = ParagraphStyle("docs", parent=styles["Normal"], fontName="Helvetica",
                            fontSize=9, textColor=INK, leading=12, alignment=TA_CENTER)
     SEC = ParagraphStyle("sec", parent=styles["Normal"], fontName="Helvetica-Bold",
-                         fontSize=9.5, textColor=INK, leading=12)
+                         fontSize=9.5, textColor=INK, leading=12, keepWithNext=True)
     BODY = ParagraphStyle("body", parent=styles["Normal"], fontName="Helvetica",
                           fontSize=9, textColor=INK, leading=12)
     SMALL = ParagraphStyle("small", parent=styles["Normal"], fontName="Helvetica",
                            fontSize=8, textColor=MUTED, leading=11)
 
     def _data_br(iso):
-        import datetime as _dt
-        try:
-            return _dt.date.fromisoformat((iso or "")[:10]).strftime("%d/%m/%Y")
-        except (ValueError, TypeError):
-            return iso or ""
+        return data_br(iso) or ''
 
     # Paragraph do reportlab interpreta mini-XML: '&', '<', '>' em texto do usuário
     # (ex.: cliente "Silva & Cia") derrubam o parser. esc() neutraliza.
     from xml.sax.saxutils import escape as _xml_escape
 
     def esc(v):
-        return _xml_escape(str(v)) if v is not None else ""
+        return _xml_escape(str(v)).replace('\r\n','\n').replace('\r','\n').replace('\n','<br/>') if v is not None else ""
 
     def _header():
-        emp = [Paragraph(EMPRESA.get("nome_fantasia") or EMPRESA.get("razao_social", ""), H_EMP)]
+        emp = [Paragraph(esc(EMPRESA.get("nome_fantasia") or EMPRESA.get("razao_social", "")), H_EMP)]
         for ln in (EMPRESA.get("razao_social", ""),
                    f"CNPJ: {EMPRESA.get('cnpj', '')}",
                    EMPRESA.get("endereco", "")):
             if ln:
-                emp.append(Paragraph(ln, SUB))
+                emp.append(Paragraph(esc(ln), SUB))
         caixa = Table(
             [[Paragraph("DOCUMENTO", SUB)],
              [Paragraph("Diário de Obra", DOC_T)],
-             [Paragraph(f"Nº {d.get('numero', '')}", DOC_S)],
-             [Paragraph(f"Data: {_data_br(d.get('data'))}", DOC_S)]],
+             [Paragraph(f"Nº {esc(d.get('numero', ''))}", DOC_S)],
+             [Paragraph(f"Data: {esc(_data_br(d.get('data')))}", DOC_S)],
+             [Paragraph(f"Situação: {esc(d.get('status') or 'Não informada')}", DOC_S)]],
             colWidths=[60 * mm],
             style=TableStyle([
                 ("BOX", (0, 0), (-1, -1), 0.8, LINE),
@@ -248,14 +261,16 @@ def build_diario_pdf(d, fotos_paths=None):
                      style=TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
 
     def _info_box():
-        cliente = d.get("cliente_nome") or d.get("obra_cliente_txt") or "—"
+        cliente = d.get("cliente_nome") or d.get("obra_cliente_txt") or "Não informado"
+        horario = (f"{d.get('hora_inicio') or 'Não informado'} às {d.get('hora_fim') or 'Não informado'}"
+                   if d.get('hora_inicio') or d.get('hora_fim') else "Não informado")
         rows = [
-            ("Cliente", cliente, "Obra", d.get("obra_nome", "—")),
-            ("Setor", d.get("setor_nome") or "—", "Equipe", d.get("equipe_nome") or "—"),
-            ("Horário", f"{d.get('hora_inicio') or '—'} às {d.get('hora_fim') or '—'}",
-             "Clima", d.get("clima") or "—"),
-            ("Status da área", d.get("status_area") or "—",
-             "Responsável", d.get("responsavel") or "—"),
+            ("Cliente", cliente, "Obra", d.get("obra_nome", "Não informado")),
+            ("Setor", d.get("setor_nome") or "Não informado", "Equipe", d.get("equipe_nome") or "Não informado"),
+            ("Horário", horario,
+             "Clima", d.get("clima") or "Não informado"),
+            ("Status da área", d.get("status_area") or "Não informado",
+             "Responsável", d.get("responsavel") or "Não informado"),
         ]
         cells = []
         for a, b, c, e in rows:
@@ -283,26 +298,20 @@ def build_diario_pdf(d, fotos_paths=None):
         story += [Spacer(1, 8), Paragraph("Resumo geral", SEC), Spacer(1, 3),
                   Paragraph(esc(d["resumo"]), BODY)]
 
-    def _pct(v):
-        # Defensivo: aceita número; se vier texto de dado antigo, ignora sem quebrar.
-        try:
-            return f" ({float(v):.0f}%)"
-        except (TypeError, ValueError):
-            return ""
     story += _lista("Serviços executados", [
-        s["descricao"] + (f" — {s['local_especifico']}" if s.get("local_especifico") else "")
-        + (_pct(s["percentual"]) if s.get("percentual") else "")
+        s["descricao"] + (f". {s['local_especifico']}" if s.get("local_especifico") else "")
+        + percentual_texto(s.get('percentual'))
         for s in d.get("servicos", [])])
 
     story += _lista("Materiais / cores utilizadas", [
         m["material"]
-        + (f" — {m['quantidade']} {m.get('unidade', '')}".rstrip() if m.get("quantidade") else "")
-        + (f" — cor: {m['cor']}" if m.get("cor") else "")
+        + (f". {m['quantidade']} {m.get('unidade', '')}".rstrip() if m.get("quantidade") else "")
+        + (f". cor: {m['cor']}" if m.get("cor") else "")
         for m in d.get("materiais", [])])
 
     story += _lista("Efetivo", [
         e["nome"] + (f" ({e['funcao_dia']})" if e.get("funcao_dia") else "")
-        + (f" — {e['hora_inicio']} às {e['hora_fim']}"
+        + (f". {e['hora_inicio']} às {e['hora_fim']}"
            if e.get("hora_inicio") and e.get("hora_fim") else "")
         for e in d.get("efetivo", [])])
 
@@ -310,12 +319,12 @@ def build_diario_pdf(d, fotos_paths=None):
         story += _lista("Equipamentos / ferramentas",
                         [ln.strip() for ln in d["equipamentos"].splitlines() if ln.strip()])
 
-    # dds/epis: None = não informado (rascunho) — não vira "Não" no documento.
+    # dds/epis: None = não informado (rascunho). não vira "Não" no documento.
     def _simnao(v):
         return "Não informado" if v is None else ("Sim" if v else "Não")
     seg = [
         f"DDS realizado: {_simnao(d.get('dds'))}"
-        + (f" — tema: {d['dds_tema']}" if d.get("dds_tema") else ""),
+        + (f". tema: {d['dds_tema']}" if d.get("dds_tema") else ""),
         f"EPIs conferidos: {_simnao(d.get('epis'))}",
         f"Área isolada/sinalizada: {'Sim' if d.get('area_isolada') else 'Não'}",
     ]
@@ -334,14 +343,15 @@ def build_diario_pdf(d, fotos_paths=None):
     if d.get("pendencias"):
         story += _lista("Pendências / interferências", [
             p["descricao"] + (f" [{p['tipo']}]" if p.get("tipo") else "")
-            + (f" — resp.: {p['responsavel_solucao']}" if p.get("responsavel_solucao") else "")
-            + f" — {p.get('status', 'Aberta')}"
+            + (f". resp.: {p['responsavel_solucao']}" if p.get("responsavel_solucao") else "")
+            + (f". prazo: {_data_br(p['prazo'])}" if p.get('prazo') else '')
+            + f". {p.get('status', 'Aberta')}"
             for p in d["pendencias"]])
     else:
-        story += _lista("Pendências / interferências", ["Sem pendências no dia."])
+        story += _lista("Pendências / interferências", [ausencia_pendencias_texto(d)])
 
     # Galeria de fotos (2 por linha), com legenda.
-    fotos = [(p, leg) for p, leg in (fotos_paths or []) if p]
+    fotos = list(fotos_paths or [])
     if fotos:
         story += [Spacer(1, 10), Paragraph("Fotos", SEC), Spacer(1, 4)]
         FOTO_W = (PAGE_W - 8 * mm) / 2
@@ -349,7 +359,7 @@ def build_diario_pdf(d, fotos_paths=None):
         for path, legenda in fotos:
             try:
                 # Decodifica de fato AQUI (dentro do try): o reportlab só decodifica
-                # a imagem no doc.build() (fora de try) — uma foto truncada/corrompida
+                # a imagem no doc.build() (fora de try). uma foto truncada/corrompida
                 # derrubaria a geração inteira (500). Se falhar, pula esta foto.
                 try:
                     from PIL import Image as _PILImage
@@ -359,9 +369,8 @@ def build_diario_pdf(d, fotos_paths=None):
                     pass  # sem Pillow: reportlab lida com JPEG nativamente
                 img = ImageReader(path)
                 iw, ih = img.getSize()
-                h = FOTO_W * ih / iw if iw else FOTO_W * 0.75
-                h = min(h, 70 * mm)
-                cel = [Image(path, width=FOTO_W, height=h),
+                escala = min(FOTO_W / iw, 70 * mm / ih)
+                cel = [Image(path, width=iw * escala, height=ih * escala),
                        Paragraph(esc(legenda or ""), SMALL)]
             except Exception:
                 cel = [Paragraph(f"(foto indisponível: {esc(legenda or '')})", SMALL)]
@@ -382,7 +391,7 @@ def build_diario_pdf(d, fotos_paths=None):
     rodape = []
     if d.get("status") == "Aprovado":
         rodape.append(f"Aprovado por {esc(d.get('aprovado_por', ''))} em "
-                      f"{_data_br(d.get('data_aprovacao'))}")
+                      f"{esc(_data_br(d.get('data_aprovacao')))}")
     story += [Spacer(1, 10)]
     if rodape:
         story.append(Paragraph(" • ".join(rodape), SMALL))
@@ -399,5 +408,12 @@ def build_diario_pdf(d, fotos_paths=None):
         topMargin=14 * mm, bottomMargin=14 * mm,
         title=f"Diário de Obra {d.get('numero', '')}",
         author=EMPRESA.get("nome_fantasia", "Solutions Pinturas"))
-    doc.build(story)
+    def identificar_pagina(canvas, documento):
+        canvas.saveState()
+        legenda = Paragraph(esc(f"Diário {d.get('numero', '')} - {d.get('status') or 'Situação não informada'} - Página {documento.page}"), SMALL)
+        legenda.wrap(PAGE_W, 12 * mm)
+        legenda.drawOn(canvas, 15 * mm, 6 * mm)
+        canvas.restoreState()
+
+    doc.build(story, onFirstPage=identificar_pagina, onLaterPages=identificar_pagina)
     return buf.getvalue()

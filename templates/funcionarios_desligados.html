@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block title %}Cadastros desligados{% endblock %}
+{% block topbar_title %}Cadastros desligados{% endblock %}
+{% block content %}
+<div class="ph"><h1>Cadastros desligados</h1><p>Pessoas retiradas da operação cujos cadastros ainda estão disponíveis nas fichas de entregas pessoais.</p></div>
+<p>{% if can_route('funcionarios') %}<a href="{{ url_for('funcionarios') }}">Voltar aos funcionários</a>{% endif %} · {% if can_route('historico_recuperacoes_funcionarios') %}<a href="{{ url_for('historico_recuperacoes_funcionarios') }}">Histórico de recuperações</a>{% endif %}</p>
+<div class="tcard"><div class="table-responsive"><table class="tbl">
+  <thead><tr><th scope="col">Pessoa</th><th scope="col">Função</th><th scope="col">Retirada do cadastro</th><th scope="col">Disponível até</th><th scope="col">Ação</th></tr></thead>
+  <tbody>{% for item in itens %}<tr><td>{{ item.nome }}</td><td>{{ item.funcao or 'Não informado' }}</td>
+    <td>{{ item.excluido_em|data_hora_br }}</td><td>{{ item.reter_ate|data_br }}</td>
+    <td>{% if can_route('recuperar_funcionario') %}<a href="{{ url_for('recuperar_funcionario',id_=item.id) }}">Conferir recuperação</a>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="5">Nenhum cadastro desligado disponível para recuperação.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% if mais %}<p>{% if can_route('funcionarios_desligados') %}<a href="{{ url_for('funcionarios_desligados',antes=itens[-1].id) }}">Próxima página</a>{% endif %}</p>{% endif %}
+{% endblock %}

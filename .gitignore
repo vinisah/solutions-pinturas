@@ -1,46 +1,51 @@
-# ─── SEGREDOS / CREDENCIAIS (NUNCA versionar) ───────────────────────
+# Credenciais e configuração particular
 .env
 .env.*
+!.env.example
 .secret_key
+.secret_key.*
+*credentials*.json
+*service-account*.json
 *.pem
 *.key
+*.p12
+*.pfx
+.ssh/
 
-# ─── DADOS REAIS (banco + uploads de clientes) ──────────────────────
-# data.db tem nomes de clientes/funcionários reais; uploads são fotos de obra.
-data.db
+# Banco, fotos, comprovantes, backups e relatórios operacionais
 *.db
-*.db-journal
-*.db-wal
-*.db-shm
+*.db-*
 *.sqlite
 *.sqlite3
-*.bak
+*.sqlite-*
+*.sql
 uploads/
+backups/
+instance/
+logs/
+*.log
+*.pdf
+*.csv
+*.xlsx
+*.zip
+*.tar
+*.gz
 
-# ─── Cache / gerável ────────────────────────────────────────────────
+# Ambiente, cache e resultados de execução
 .venv/
 venv/
+env/
 __pycache__/
-*.pyc
-*.pyo
+*.py[cod]
 .pytest_cache/
-.coverage
+.coverage*
 htmlcov/
-.mypy_cache/
-.ruff_cache/
-
-# ─── Logs ───────────────────────────────────────────────────────────
-*.log
-*.log.err
-
-# ─── Ferramentas / sessão local ─────────────────────────────────────
-.claude/
-.obsidian/
-graphify-out/
-
-# ─── Editor / OS ────────────────────────────────────────────────────
+coverage.xml
+tests/resultado*.xml
+ensaio*.json
+tmp/
+output/
 .DS_Store
 Thumbs.db
-*.swp
 .vscode/
 .idea/

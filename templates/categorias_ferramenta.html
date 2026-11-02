@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Categorias de Ferramenta{% endblock %}
+{% block topbar_title %}Categorias de Ferramenta{% endblock %}
+{% block content %}
+<div class="ph"><div class="ph-body"><h1>Categorias de Ferramenta</h1>
+  <p>O nome da categoria aparece no cadastro de ferramentas. Cada categoria tem sua própria numeração.</p></div></div>
+<div class="tcard tool-category-add">
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="acao" value="add">
+    <label for="nova-categoria" class="form-label">Nova categoria</label>
+    <div class="tool-category-inputs"><input id="nova-categoria" type="text" name="nome" class="form-control" maxlength="100" required>
+      <button type="submit" class="btn-ob">Adicionar</button>
+      {% if can_route('ferramentas') %}<a href="{{ url_for('ferramentas') }}" class="btn-ob-outline">Voltar</a>{% endif %}</div>
+  </form>
+</div>
+<datalist id="familias-ferramentas">{% for familia in familias %}<option value="{{ familia }}"></option>{% endfor %}</datalist>
+<p class="text-muted">A família serve apenas para agrupar: Lixadeira de Piso e Lixadeira de Teto podem aparecer em Lixadeiras, mantendo nomes e números independentes. Renomear uma categoria atualiza seus cadastros atuais e preserva as descrições históricas.</p>
+<div class="ui-record-list">
+{% for categoria in categorias %}
+  <details class="ui-record">
+    <summary class="ui-record-summary"><span class="ui-record-icon"><i class="fa fa-tags" aria-hidden="true"></i></span><span class="ui-record-title"><strong>{{ categoria.nome }}</strong><small>Família: {{ categoria.familia_exibida or 'Sem agrupamento' }}</small></span><span class="ui-expand">Editar <i class="fa fa-chevron-down" aria-hidden="true"></i></span></summary>
+    <div class="ui-record-body tool-category-row">
+    <form method="post" class="tool-family-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="acao" value="categoria">
+      <input type="hidden" name="categoria_id" value="{{ categoria.id }}">
+      <input type="hidden" name="nome" value="{{ categoria.nome }}">
+      <input type="hidden" name="familia_anterior" value="{{ categoria.familia_exibida }}">
+      <div class="tool-family-field"><label for="categoria-{{ loop.index }}" class="form-label">Nome da categoria</label>
+        <input id="categoria-{{ loop.index }}" type="text" name="novo_nome" value="{{ categoria.nome }}" maxlength="100" required
+          class="form-control" aria-label="Nome da categoria {{ categoria.nome }}"></div>
+      <div class="tool-family-field"><label for="familia-{{ loop.index }}" class="form-label">Família para agrupar (opcional)</label>
+        <input id="familia-{{ loop.index }}" type="text" name="familia" value="{{ categoria.familia_exibida }}" maxlength="100"
+          list="familias-ferramentas" class="form-control" aria-label="Família de {{ categoria.nome }}"></div>
+      <button type="submit" class="btn-ob-outline" aria-label="Salvar categoria {{ categoria.nome }}">Salvar categoria</button>
+    </form>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="acao" value="del">
+      <input type="hidden" name="nome" value="{{ categoria.nome }}">
+      <button type="button" class="btn-ob-outline" aria-label="Remover categoria {{ categoria.nome }}"
+        onclick='if(confirm({{ ("Remover categoria " ~ categoria.nome ~ "?")|tojson }})) this.form.submit()'>Remover</button>
+    </form>
+    </div>
+  </details>
+{% else %}<div class="empty-state"><p>Nenhuma categoria cadastrada.</p></div>{% endfor %}
+</div>
+{% endblock %}

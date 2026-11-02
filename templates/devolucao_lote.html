@@ -1,6 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Devolver Lote{% endblock %}
 {% block topbar_title %}Devolução de Ferramentas{% endblock %}
+{% block extra_head %}
+<style>
+.pendencia-devolucao {font-size:12px;color:#B42318;font-weight:700;}
+html[data-theme="dark"] .pendencia-devolucao {color:#FFABA5;}
+</style>
+{% endblock %}
 {% block content %}
 
 <div class="ph">
@@ -12,41 +18,48 @@
 
 <div class="form-card">
   <div style="display:flex;flex-wrap:wrap;gap:18px;margin-bottom:18px;font-size:13px;color:var(--gray-500)">
-    <div><strong>Responsável:</strong> {{ lote.responsavel_nome or '—' }}</div>
-    <div><strong>Destino:</strong> {{ lote.destino or '—' }}</div>
-    <div><strong>Data:</strong> {{ lote.data or '—' }}</div>
+    <div><strong>Responsável:</strong> {{ lote.responsavel_nome or 'Não informado' }}</div>
+    <div><strong>Destino:</strong> {{ lote.destino or 'Não informado' }}</div>
+    <div><strong>Data:</strong> {{ lote.data|data_br or 'Não informado' }}</div>
     <div><strong>Em campo:</strong> {{ lote.em_campo }}/{{ lote.total }}</div>
+    {% if lote.a_conferir %}<div role="status"><strong>A conferir:</strong> {{ lote.a_conferir }} situação(ões) sem confirmação. Consulte o histórico antes de regularizar.</div>{% endif %}
   </div>
 
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="operacao_token" value="{{ operacao_token }}">
+    <input type="hidden" name="versao" value="{{ request.form.get('versao', versao) }}">
+    <p>Marque somente as ferramentas recebidas. Se o lote tiver mudado, {% if can_route('devolver_lote') %}<a href="{{ url_for('devolver_lote', lote_id=lote.lote_id) }}">reabra a conferência</a>{% endif %} antes de confirmar.</p>
 
     <div style="display:flex;flex-direction:column;gap:8px;border:1px solid var(--gray-200);border-radius:9px;padding:12px">
       {% for it in lote.itens %}
         {% if it.status == 'Ativa' %}
         <label style="display:flex;align-items:center;gap:10px;cursor:pointer">
-          <input type="checkbox" name="voltou" value="{{ it.mov_id }}" checked>
+          <input type="checkbox" name="voltou" value="{{ it.mov_id }}" {{ 'checked' if it.mov_id|string in request.form.getlist('voltou') else '' }}>
           <span style="font-weight:600">{{ it.ferramenta_desc }}</span>
-          {% if it.nao_devolvida %}<span style="font-size:10px;color:#CC2E26;font-weight:700">marcada não devolvida</span>{% endif %}
-          <span style="font-size:11px;color:var(--gray-400);margin-left:auto">origem: {{ it.origem or '—' }}</span>
+          {% if it.nao_devolvida %}<span class="pendencia-devolucao">marcada não devolvida</span>{% endif %}
+          <span style="font-size:11px;color:var(--gray-400);margin-left:auto">origem: {{ it.origem or 'Não informado' }}</span>
         </label>
-        {% else %}
+        {% elif it.status == 'Concluída' %}
         <div style="display:flex;align-items:center;gap:10px;opacity:.5">
           <i class="fa fa-circle-check" style="color:var(--green)"></i>
           <span style="font-weight:600">{{ it.ferramenta_desc }}</span>
-          <span style="font-size:11px;color:var(--green);margin-left:auto">já devolvida</span>
+          <span style="font-size:11px;color:var(--green);margin-left:auto">já devolvida{% if it.devolvido_em %} em {{ it.devolvido_em|data_hora_br }} por {{ it.devolvido_por or 'responsável não informado' }}{% endif %}</span>
         </div>
+        {% else %}
+        <p><strong>{{ it.ferramenta_desc }}</strong> · A conferir. Situação registrada: {{ it.status_original or 'não informada' }}.</p>
+        {% if can('movimentacoes.corrigir') %}{% if can_route('regularizar_movimentacao') %}<a href="{{ url_for('regularizar_movimentacao', mov_id=it.mov_id) }}">Conferir e regularizar {{ it.ferramenta_desc }}</a>{% endif %}{% endif %}
         {% endif %}
       {% endfor %}
     </div>
 
     <div style="font-size:12px;color:var(--gray-400);margin-top:8px">
-      Desmarque a ferramenta que <strong>não voltou</strong> — ela permanece em campo como pendência.
+      Marque somente as ferramentas que você conferiu e recebeu. As demais permanecem em campo.
     </div>
 
     <div class="d-flex gap-2 mt-4">
-      <button type="submit" class="btn-ob"><i class="fa fa-check me-1"></i>Confirmar Devolução</button>
-      <a href="{{ url_for('movimentacoes') }}" class="btn-ob-outline">Cancelar</a>
+      {% if lote.em_campo %}<button type="submit" class="btn-ob"><i class="fa fa-check me-1"></i>Confirmar Devolução</button>{% endif %}
+      {% if can_route('movimentacoes') %}<a href="{{ url_for('movimentacoes') }}" class="btn-ob-outline">Cancelar</a>{% endif %}
     </div>
   </form>
 </div>

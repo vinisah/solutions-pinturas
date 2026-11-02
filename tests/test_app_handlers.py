@@ -1,12 +1,13 @@
 """Testes de integração para _delete_handler e _estoque_movimento_handler.
 Usa Flask test client + DB temp.
 """
+from tests.forms import post_form
 import pytest
 
 
 class TestEstoqueMovimentoHandler:
     def _seed_estoque(self, client, csrf_token):
-        client.post("/estoque/novo", data={
+        post_form(client, "/estoque/novo", data={
             "csrf_token": csrf_token,
             "produto": "MovTest", "categoria": "Tinta", "unidade": "L",
             "quantidade": "10", "estoque_min": "2", "preco_unit": "30",
@@ -22,7 +23,7 @@ class TestEstoqueMovimentoHandler:
     def test_entrada_qtd_zero_rejeitada(self, client, csrf_token):
         eid = self._seed_estoque(client, csrf_token)
         assert eid is not None
-        response = client.post(f"/estoque/{eid}/entrada", data={
+        response = post_form(client, f"/estoque/{eid}/entrada", data={
             "csrf_token": csrf_token, "quantidade": "0", "origem": "Compra",
         }, follow_redirects=True)
         assert response.status_code == 200
@@ -31,7 +32,7 @@ class TestEstoqueMovimentoHandler:
 
     def test_saida_qtd_negativa_rejeitada(self, client, csrf_token):
         eid = self._seed_estoque(client, csrf_token)
-        response = client.post(f"/estoque/{eid}/saida", data={
+        response = post_form(client, f"/estoque/{eid}/saida", data={
             "csrf_token": csrf_token, "quantidade": "-5", "destino": "Obra",
         }, follow_redirects=True)
         assert response.status_code == 200
@@ -39,7 +40,7 @@ class TestEstoqueMovimentoHandler:
 
     def test_entrada_valida_redireciona(self, client, csrf_token):
         eid = self._seed_estoque(client, csrf_token)
-        response = client.post(f"/estoque/{eid}/entrada", data={
+        response = post_form(client, f"/estoque/{eid}/entrada", data={
             "csrf_token": csrf_token, "quantidade": "5", "origem": "Compra",
         })
         # Sucesso = redirect 302
@@ -55,7 +56,7 @@ class TestEstoqueMovimentoHandler:
                            ("ObraSaida", "Em Andamento")).lastrowid
         conn.commit()
         conn.close()
-        response = client.post(f"/estoque/{eid}/saida", data={
+        response = post_form(client, f"/estoque/{eid}/saida", data={
             "csrf_token": csrf_token, "quantidade": "99999", "obra_id": str(oid),
         }, follow_redirects=True)
         assert response.status_code == 200
@@ -64,7 +65,7 @@ class TestEstoqueMovimentoHandler:
 
 class TestDeleteHandler:
     def _seed_funcionario(self, client, csrf_token, nome="DelTest Func"):
-        client.post("/funcionarios/novo", data={
+        post_form(client, "/funcionarios/novo", data={
             "csrf_token": csrf_token, "nome": nome, "funcao": "Pintor",
             "telefone": "1234", "email": "", "status": "Ativo",
             "data_admissao": "", "observacoes": "",
@@ -78,7 +79,7 @@ class TestDeleteHandler:
     def test_delete_funcionario_existente(self, client, csrf_token):
         fid = self._seed_funcionario(client, csrf_token, "FuncToDelete")
         assert fid is not None
-        response = client.post(f"/funcionarios/excluir/{fid}", data={
+        response = post_form(client,f"/funcionarios/excluir/{fid}", data={
             "csrf_token": csrf_token,
         }, follow_redirects=True)
         assert response.status_code == 200

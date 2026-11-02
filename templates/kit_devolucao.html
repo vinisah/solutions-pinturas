@@ -5,20 +5,27 @@
 
 <div class="ph">
   <div class="ph-body">
-    <h1><i class="fa fa-rotate-left me-2"></i>{{ 'Aprovar Devolução' if aprovacao else 'Devolver Kit' }}</h1>
-    <p>{{ retirada.kit_nome }} — responsável {{ retirada.responsavel_nome or '—' }}</p>
+    <h1><i class="fa fa-rotate-left me-2"></i>{{ 'Corrigir devolução pendente' if correcao else ('Aprovar Devolução' if aprovacao else 'Devolver Kit') }}</h1>
+    <p>{{ retirada.kit_nome }} · responsável {{ retirada.responsavel_nome or 'Não informado' }}</p>
+    <p>Obra na retirada: {{ retirada.obra_nome or 'Obra não registrada' }}</p>
   </div>
 </div>
 
 <div class="form-card">
+  {% if erro_conferencia %}<div class="flash error">Esta devolução precisa de conferência: {{ erro_conferencia }} Nenhum saldo foi alterado.</div>{% endif %}
   {% if aprovacao %}
-  <div class="flash info"><i class="fa fa-circle-info"></i>Confira a devolução preenchida pelo usuário e aprove para retornar os itens em bom estado ao estoque.</div>
+  <div class="flash info" style="color:var(--gray-900)"><i class="fa fa-circle-info"></i>Confira a devolução preenchida pelo usuário e aprove para retornar os itens em bom estado ao estoque.</div>
   {% else %}
-  <div class="flash info"><i class="fa fa-circle-info"></i>Informe a condição de cada item. Apenas itens em bom estado (OK) retornam ao estoque com observação "Usados". Faltou/Quebrou/Perdeu contam no controle de cuidado.</div>
+  <div class="flash info" style="color:var(--gray-900)"><i class="fa fa-circle-info"></i>Informe a condição de cada item. Apenas itens em bom estado (OK) retornam ao estoque com observação "Usados". Faltou/Quebrou/Perdeu contam no controle de cuidado. A diferença não declarada será registrada como falta.</div>
   {% endif %}
 
-  <form method="post" action="{{ url_for('kit_aprovar', retirada_id=retirada.id) if aprovacao else url_for('kit_devolver', retirada_id=retirada.id) }}">
+  <form method="post" action="{{ url_for('kit_corrigir', retirada_id=retirada.id) if correcao else (url_for('kit_aprovar', retirada_id=retirada.id) if aprovacao else url_for('kit_devolver', retirada_id=retirada.id)) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="versao" value="{{ request.form.get('versao', retirada.versao) }}">
+    {% if correcao %}<input type="hidden" name="operacao_token" value="{{ operacao_token }}">
+    <p>A correção mantém o registro anterior e não altera o saldo. A aprovação será feita em seguida, após a conferência.</p>
+    <label for="justificativa">Justificativa da correção</label>
+    <textarea id="justificativa" name="justificativa" class="form-control mb-3" minlength="5" maxlength="500" required>{{ request.form.get('justificativa', '') }}</textarea>{% endif %}
 
     <div class="table-responsive">
       <table class="table mb-0">
@@ -27,25 +34,26 @@
         </thead>
         <tbody>
           {% set devmap = {} %}
-          {% for d in retirada.devolucao %}{% set _ = devmap.update({d.item_id: d}) %}{% endfor %}
+          {% for d in retirada.devolucao %}{% set _ = devmap.update({d.item_ref|default(d.item_id): d}) %}{% endfor %}
           {% for it in retirada.itens %}
           {% set saiu = it.quantidade %}
-          {% set d = devmap.get(it.item_id) %}
+          {% set ref = it.item_ref|default(it.item_id) %}
+          {% set d = devmap.get(ref) %}
           <tr>
             <td><strong>{{ it.item_nome }}</strong></td>
-            <td>{{ saiu }}</td>
+            <td>{{ saiu|numero_br }}</td>
             {% if aprovacao %}
-            <td>{{ d.qtd_ok if d else saiu }}</td>
-            <td>{{ d.qtd_faltou if d else 0 }}</td>
-            <td>{{ d.qtd_quebrou if d else 0 }}</td>
-            <td>{{ d.qtd_perdeu if d else 0 }}</td>
+            <td>{{ d.qtd_ok|numero_br if d else 'Não informado' }}</td>
+            <td>{{ d.qtd_faltou|numero_br if d else 'Não informado' }}</td>
+            <td>{{ d.qtd_quebrou|numero_br if d else 'Não informado' }}</td>
+            <td>{{ d.qtd_perdeu|numero_br if d else 'Não informado' }}</td>
             <td style="font-size:.85rem">{{ d.obs if d else '' }}</td>
             {% else %}
-            <td><input type="number" step="0.01" min="0" name="ok_{{ it.item_id }}" value="{{ saiu }}" class="form-control form-control-sm" style="width:80px"></td>
-            <td><input type="number" step="0.01" min="0" name="faltou_{{ it.item_id }}" value="0" class="form-control form-control-sm" style="width:80px"></td>
-            <td><input type="number" step="0.01" min="0" name="quebrou_{{ it.item_id }}" value="0" class="form-control form-control-sm" style="width:80px"></td>
-            <td><input type="number" step="0.01" min="0" name="perdeu_{{ it.item_id }}" value="0" class="form-control form-control-sm" style="width:80px"></td>
-            <td><input type="text" name="obs_{{ it.item_id }}" class="form-control form-control-sm" placeholder="opcional"></td>
+            <td><input type="text" inputmode="decimal" aria-label="Ok · {{ it.item_nome }}" name="ok_{{ ref }}" {% if correcao %}required{% endif %} value="{{ request.form.get('ok_' ~ ref, ((d.qtd_ok|numero_br if d else '') if correcao else saiu|numero_br)) }}" class="form-control form-control-sm" style="width:80px"></td>
+            <td><input type="text" inputmode="decimal" aria-label="Faltou · {{ it.item_nome }}" name="faltou_{{ ref }}" {% if correcao %}required{% endif %} value="{{ request.form.get('faltou_' ~ ref, ((d.qtd_faltou|numero_br if d else '') if correcao else 0)) }}" class="form-control form-control-sm" style="width:80px"></td>
+            <td><input type="text" inputmode="decimal" aria-label="Quebrou · {{ it.item_nome }}" name="quebrou_{{ ref }}" {% if correcao %}required{% endif %} value="{{ request.form.get('quebrou_' ~ ref, ((d.qtd_quebrou|numero_br if d else '') if correcao else 0)) }}" class="form-control form-control-sm" style="width:80px"></td>
+            <td><input type="text" inputmode="decimal" aria-label="Perdeu · {{ it.item_nome }}" name="perdeu_{{ ref }}" {% if correcao %}required{% endif %} value="{{ request.form.get('perdeu_' ~ ref, ((d.qtd_perdeu|numero_br if d else '') if correcao else 0)) }}" class="form-control form-control-sm" style="width:80px"></td>
+            <td><input type="text" aria-label="Observação · {{ it.item_nome }}" name="obs_{{ ref }}" value="{{ request.form.get('obs_' ~ ref, d.obs if correcao and d else '') }}" class="form-control form-control-sm" placeholder="opcional"></td>
             {% endif %}
           </tr>
           {% else %}
@@ -56,14 +64,16 @@
     </div>
 
     <div class="d-flex gap-2 mt-4">
-      {% if aprovacao %}
-      <button type="submit" class="btn-ob"><i class="fa fa-check me-1"></i>Aprovar Devolução</button>
+      {% if correcao %}<button type="submit" class="btn-ob">Salvar correção com justificativa</button>
+      {% elif aprovacao %}
+      {% if can_route('kit_corrigir') and pode_operar('kits', retirada.responsavel_id) %}<a class="btn-ob-outline" href="{{ url_for('kit_corrigir', retirada_id=retirada.id) }}">Corrigir valores</a>{% endif %}
+      <button type="submit" class="btn-ob" {% if erro_conferencia %}disabled{% endif %}><i class="fa fa-check me-1"></i>Aprovar Devolução</button>
       {% elif is_admin %}
       <button type="submit" class="btn-ob"><i class="fa fa-check me-1"></i>Confirmar Devolução</button>
       {% else %}
       <button type="submit" class="btn-ob"><i class="fa fa-paper-plane me-1"></i>Solicitar Devolução</button>
       {% endif %}
-      <a href="{{ url_for('kit_movimentacoes') }}" class="btn-ob-outline">Cancelar</a>
+      {% if can_route('kit_movimentacoes') %}<a href="{{ url_for('kit_movimentacoes') }}" class="btn-ob-outline">Cancelar</a>{% endif %}
     </div>
   </form>
 </div>

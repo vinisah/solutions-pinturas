@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% import 'macros/_ui.html' as ui %}
+{% import "macros/_records.html" as records %}
 {% block title %}Equipes{% endblock %}
 {% block topbar_title %}Equipes{% endblock %}
 {% block content %}
@@ -8,49 +10,29 @@
 </div>
 
 <div class="d-flex gap-2 mb-3">
-  <a href="{{ url_for('nova_equipe') }}" class="btn-ob"><i class="fa fa-plus me-1"></i>Nova Equipe</a>
-  <a href="{{ url_for('diarios') }}" class="btn-ob-outline ms-auto"><i class="fa fa-book me-1"></i>Diários</a>
+  {% if can('apoio_obras.excluir') or can('apoio_obras.gerenciar') %}
+  {% if can_route('nova_equipe') %}<a href="{{ url_for('nova_equipe') }}" class="btn-ob"><i class="fa fa-plus me-1"></i>Nova Equipe</a>{% endif %}
+  {% endif %}
+  {% if can_route('diarios') %}<a href="{{ url_for('diarios') }}" class="btn-ob-outline ms-auto"><i class="fa fa-book me-1"></i>Diários</a>{% endif %}
 </div>
 
-<div class="tcard">
-  <div class="tcard-header">
-    <div>
-      <div class="tcard-title">Equipes</div>
-      <div class="tcard-sub">{{ items|length }} cadastrada(s)</div>
-    </div>
-  </div>
-  <div class="table-responsive">
-    <table class="table mb-0">
-      <thead>
-        <tr>
-          <th scope="col">Nome</th><th scope="col">Encarregado</th>
-          <th scope="col">Integrantes</th><th scope="col">Situação</th>
-          <th scope="col" class="text-end">Ações</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for e in items %}
-        <tr>
-          <td><strong>{{ e.nome }}</strong></td>
-          <td>{{ e.encarregado_nome or '—' }}</td>
-          <td>{{ e.n_membros }}</td>
-          <td>{{ 'Ativa' if e.ativo else 'Inativa' }}</td>
-          <td class="text-end">
-            <a href="{{ url_for('editar_equipe', id_=e.id) }}" class="btn btn-ob-outline btn-ob-sm"><i class="fa fa-pen"></i></a>
-            {% if current_user.role == 'admin' %}
-            <form method="post" action="{{ url_for('excluir_equipe', id_=e.id) }}" style="display:inline"
-                  onsubmit="return confirm('Excluir esta equipe?')">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <button class="btn btn-ob-outline btn-ob-sm" type="submit"><i class="fa fa-trash"></i></button>
-            </form>
+<section data-record-browser>
+{{ records.search("buscar-equipes", "Buscar nesta lista") }}
+<div class="ui-record-list">
+{% for e in items %}
+<details class="ui-record" data-record><summary class="ui-record-summary"><span class="ui-record-icon"><i class="fa fa-people-group" aria-hidden="true"></i></span><span class="ui-record-title"><strong>{{ e.nome }}</strong><small>{{ e.encarregado_nome or 'Encarregado não informado' }}</small></span><span class="bs {{ "bs-ativo" if e.ativo else "bs-inativo" }}">{{ "Ativo" if e.ativo else "Inativo" }}</span>{{ records.expand_label() }}</summary>
+<div class="ui-record-body"><dl class="ui-facts">
+{{ records.field('Encarregado', e.encarregado_nome) }}
+{{ records.field('Integrantes', e.n_membros) }}
+</dl>
+<div class="ui-actions">            {% if can('apoio_obras.excluir') or can('apoio_obras.gerenciar') %}
+            {% if can_route('editar_equipe') %}<a href="{{ url_for('editar_equipe', id_=e.id) }}" class="btn btn-ob-outline btn-ob-sm" aria-label="Editar {{ e.nome }}"><i class="fa fa-pen" aria-hidden="true"></i> Editar</a>{% endif %}
             {% endif %}
-          </td>
-        </tr>
-        {% else %}
-        <tr><td colspan="5" class="text-center py-4 text-muted">Nenhuma equipe cadastrada.</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+            {% if can('apoio_obras.excluir') %}
+            {{ ui.delete_btn(url_for('excluir_equipe', id_=e.id), e.nome, 'Enviar equipe para a lixeira?', recuperavel=True, compact=False) }}
+            {% endif %}
 </div>
+</div></details>
+{% else %}<div class="tcard empty-state"><p>Nenhuma equipe cadastrada.</p></div>{% endfor %}
+</div><p class="ui-search-empty" hidden>Nenhum registro corresponde à busca nesta lista.</p></section>
 {% endblock %}

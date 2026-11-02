@@ -1,0 +1,5 @@
+<nav class="epi-nav" aria-label="Áreas de EPI">
+  {% for chave,rotulo in [('estoque','Estoque'),('pessoas','Por funcionário'),('entregas','Entregas'),('devolucoes','Devoluções')] %}
+  <a href="{{ url_for('estoque_epis', aba=chave) }}" {% if aba|default('') == chave %}aria-current="page"{% endif %}>{{ rotulo }}</a>
+  {% endfor %}
+</nav>

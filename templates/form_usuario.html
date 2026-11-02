@@ -1,132 +1,113 @@
 {% extends "base.html" %}
 {% block title %}{{ acao }} Usuário{% endblock %}
 {% block topbar_title %}{{ acao }} Usuário{% endblock %}
-{% block content %}
-
-<div class="ph">
-  <div class="ph-body">
-    <h1><i class="fa fa-user-gear me-2"></i>{{ acao }} Usuário</h1>
-    <p>{% if acao == 'Novo' %}Crie um novo acesso ao sistema{% else %}Edite as informações e permissões do usuário{% endif %}</p>
-  </div>
-</div>
-
-<form method="post">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-
-  <div style="display:grid;grid-template-columns:2fr 1fr;gap:18px;align-items:start">
-
-    <!-- Left: dados básicos -->
-    <div>
-      <div class="tcard mb-4">
-        <div class="tcard-header">
-          <div class="tcard-title"><i class="fa fa-id-card me-2" style="color:var(--amber)"></i>Dados do Usuário</div>
-        </div>
-        <div class="tcard-body">
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
-            <div>
-              <label class="form-label">Nome completo *</label>
-              <input type="text" name="nome" class="form-control"
-                     value="{{ item.nome if item else '' }}"
-                     placeholder="Ex: João Silva" required>
-            </div>
-            <div>
-              <label class="form-label">Username *</label>
-              <input type="text" name="username" class="form-control"
-                     value="{{ item.username if item else '' }}"
-                     placeholder="joao.silva" {% if item %}readonly{% endif %} required>
-              {% if item %}<div style="font-size:11px;color:var(--gray-400);margin-top:3px">Username não pode ser alterado</div>{% endif %}
-            </div>
-            <div>
-              <label class="form-label">Perfil</label>
-              <select name="role" class="form-select">
-                <option value="user" {% if item and item.role != 'admin' %}selected{% endif %}>Usuário</option>
-                <option value="admin" {% if item and item.role == 'admin' %}selected{% endif %}>Administrador</option>
-              </select>
-            </div>
-            <div>
-              <label class="form-label">Status</label>
-              <select name="ativo" class="form-select">
-                <option value="1" {% if not item or item.ativo %}selected{% endif %}>Ativo</option>
-                <option value="0" {% if item and not item.ativo %}selected{% endif %}>Inativo</option>
-              </select>
-            </div>
-            <div style="grid-column:1/-1">
-              <label class="form-label">Funcionário vinculado</label>
-              <select name="funcionario_id" class="form-select">
-                <option value="">— Nenhum —</option>
-                {% for f in funcionarios %}
-                <option value="{{ f.id }}" {% if item and item.funcionario_id == f.id %}selected{% endif %}>{{ f.nome }}{% if f.funcao %} — {{ f.funcao }}{% endif %}</option>
-                {% endfor %}
-              </select>
-              <div style="font-size:11px;color:var(--gray-400);margin-top:4px">
-                Necessário para o usuário registrar movimentações e retirar kits no próprio nome.
-              </div>
-            </div>
-            <div style="grid-column:1/-1">
-              <label class="form-label">
-                Senha {% if item %}(deixe em branco para não alterar){% else %}*{% endif %}
-              </label>
-              <input type="password" name="senha" class="form-control"
-                     placeholder="Mín. 8 chars, 1 maiúscula, 1 número, 1 especial"
-                     {% if not item %}required{% endif %} autocomplete="new-password">
-              <div style="font-size:11px;color:var(--gray-400);margin-top:4px">
-                Requisitos: 8+ caracteres, 1 letra maiúscula, 1 número, 1 caractere especial (ex: @#$!%)
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Right: permissões -->
-    <div>
-      <div class="tcard">
-        <div class="tcard-header">
-          <div class="tcard-title"><i class="fa fa-shield-halved me-2" style="color:var(--amber)"></i>Permissões</div>
-        </div>
-        <div class="tcard-body">
-          <div style="font-size:11.5px;color:var(--gray-400);margin-bottom:14px">
-            Selecione quais módulos este usuário pode acessar.
-          </div>
-          {% set perms = [
-            ('perm_ferramentas',   'fa-wrench',      'Ferramentas'),
-            ('perm_movimentacoes', 'fa-right-left',  'Movimentações'),
-            ('perm_kits',          'fa-box-open',    'Kits'),
-            ('perm_estoque',       'fa-warehouse',   'Estoque'),
-            ('perm_obras',         'fa-hard-hat',    'Obras'),
-            ('perm_diario',        'fa-book',        'Diário de Obras'),
-            ('perm_funcionarios',  'fa-users',       'Funcionários'),
-            ('perm_relatorios',    'fa-file-lines',  'Relatórios'),
-            ('perm_cadastros',     'fa-layer-group', 'Cadastros'),
-            ('perm_configuracoes', 'fa-gear',        'Configurações'),
-          ] %}
-          {% for perm_key, icon, label in perms %}
-          {% set checked = (not item) or item.get(perm_key, 0) %}
-          {% if perm_key == 'perm_configuracoes' %}{% set checked = item and item.get(perm_key, 0) %}{% endif %}
-          <label style="display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:7px;cursor:pointer;transition:background .1s;margin-bottom:4px"
-                 onmouseover="this.style.background='var(--gray-100)'" onmouseout="this.style.background='transparent'">
-            <input type="checkbox" name="{{ perm_key }}" value="1"
-                   {% if checked %}checked{% endif %}
-                   style="width:15px;height:15px;accent-color:var(--amber);flex-shrink:0">
-            <i class="fa {{ icon }}" style="width:14px;color:var(--gray-400)"></i>
-            <span style="font-size:13px;font-weight:500;color:var(--gray-900)">{{ label }}</span>
-          </label>
-          {% endfor %}
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Actions -->
-  <div style="display:flex;gap:10px;margin-top:6px">
-    <a href="{{ url_for('setup') }}" class="btn-ob-outline">
-      <i class="fa fa-arrow-left"></i> Cancelar
-    </a>
-    <button type="submit" class="btn-ob">
-      <i class="fa fa-{{ 'plus' if acao == 'Novo' else 'floppy-disk' }}"></i>
-      {{ 'Criar Usuário' if acao == 'Novo' else 'Salvar Alterações' }}
-    </button>
-  </div>
-</form>
-
+{% block extra_head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/permissoes.css') }}?v={{ asset_v }}">
 {% endblock %}
+{% block content %}
+{% set selecionadas = permissoes_do_usuario(item) %}
+{% set meta = {
+  'ferramentas': ['Ferramentas','wrench','Operação','Cadastro, categorias e histórico das ferramentas.'],
+  'manutencoes': ['Manutenção','screwdriver-wrench','Operação','Manutenções, diagnósticos e ferramentas destinadas para peças.'],
+  'movimentacoes': ['Movimentações','right-left','Operação','Retiradas, devoluções e responsáveis pelas ferramentas.'],
+  'kits': ['Kits','box-open','Operação','Montagem, retirada e conferência de kits.'],
+  'estoque': ['Estoque, EPI e uniformes','boxes-stacked','Estoque','Consulta, entradas, saídas e cadastros do estoque.'],
+  'pedidos': ['Pedidos','clipboard-list','Estoque','Solicitações de materiais e atendimento dos pedidos.'],
+  'obras': ['Obras','helmet-safety','Obras e pessoas','Cadastros, acompanhamento e informações das obras.'],
+  'diario': ['Diário de Obras','book','Obras e pessoas','Registros diários de trabalho e aprovação dos lançamentos.'],
+  'apoio_obras': ['Clientes, equipes e setores','building','Obras e pessoas','Cadastros de apoio à organização das obras.'],
+  'funcionarios': ['Funcionários','users','Obras e pessoas','Dados cadastrais e consultas por funcionário.'],
+  'relatorios': ['Relatórios gerais','chart-simple','Obras e pessoas','Documentos e consultas gerais autorizados pelo sistema.']
+} %}
+{% set descricoes = {
+  'ver':'Ler registros, pesquisar e consultar o histórico.',
+  'operar':'Registrar as operações do dia a dia.',
+  'gerenciar':'Criar e editar os cadastros deste módulo.',
+  'excluir':'Excluir registros conforme as regras do sistema.',
+  'reavaliar':'Iniciar a reavaliação de uma ferramenta destinada para peças.',
+  'financeiro':'Acessar os campos financeiros deste módulo.',
+  'terceiros':'Escolher outro funcionário como responsável.',
+  'corrigir':'Regularizar registros com justificativa e histórico.',
+  'aprovar':'Conferir e aprovar os registros enviados.',
+  'ajustar':'Corrigir quantidades mediante justificativa.',
+  'atender':'Separar materiais, concluir ou cancelar o atendimento.',
+  'excluir_setores':'Remover setores cadastrados nas obras.'
+} %}
+{% macro opcao(modulo, acao, nome) %}
+  {% set chave = modulo ~ '.' ~ acao %}
+  {% set rotulo = 'Registrar retiradas e devoluções' if modulo == 'movimentacoes' and acao == 'operar' else 'Solicitar materiais' if modulo == 'pedidos' and acao == 'operar' else 'Consultar custos e totais' if modulo == 'manutencoes' and acao == 'financeiro' else permissoes_rotulos[acao] %}
+  <label class="access-option" for="acesso-{{ modulo }}-{{ acao }}">
+    <span class="access-option-copy">
+      <span class="access-option-title">{{ rotulo }} <small data-included hidden>Incluído</small></span>
+      <span class="access-option-description" id="ajuda-{{ modulo }}-{{ acao }}">{% if modulo == 'movimentacoes' and acao == 'operar' %}Movimentar ferramentas no próprio nome.{% elif modulo == 'manutencoes' and acao == 'operar' %}Registrar diagnóstico, resultado e custo da conclusão.{% elif modulo == 'manutencoes' and acao == 'financeiro' %}Ver custos acumulados, históricos e indicadores.{% else %}{{ descricoes[acao] }}{% endif %}</span>
+    </span>
+    <input type="checkbox" class="access-switch" id="acesso-{{ modulo }}-{{ acao }}" name="acesso_{{ chave }}" value="1" {% if chave in selecionadas %}checked{% endif %} role="switch" aria-label="{{ rotulo }} — {{ nome }}" aria-describedby="ajuda-{{ modulo }}-{{ acao }}" data-permission="{{ chave }}" data-inclui="{{ permissoes_dependencias[chave]|join(' ') }}">
+  </label>
+{% endmacro %}
+
+<div class="ph access-heading"><div class="ph-body">
+  <p class="access-breadcrumb">Configurações <i class="fa fa-chevron-right" aria-hidden="true"></i> Usuários</p>
+  <h1>{{ 'Novo usuário' if acao == 'Novo' else 'Permissões de acesso' }}</h1>
+  <p>{{ 'Preencha a conta e defina os acessos necessários.' if acao == 'Novo' else 'Defina o que cada pessoa pode fazer.' }}</p>
+</div></div>
+
+<form method="post" class="access-form" id="access-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="modelo_permissoes" value="1">
+  {% if acao == 'Novo' %}<input type="hidden" name="operacao_token" value="{{ operacao_token }}">
+  {% else %}<input type="hidden" name="versao" value="{{ request.form.get('versao', versao) }}">{% endif %}
+  {% if request.method == 'POST' %}<p class="access-notice" role="status">Confira as mensagens e os campos preenchidos. Se estava definindo uma senha, digite-a novamente; ela não é exibida no formulário.</p>{% endif %}
+
+  <section class="access-account" aria-label="Dados da conta">
+    <div class="access-account-bar">
+      <span class="access-avatar" aria-hidden="true" data-avatar>{{ (item.nome[:1] if item and item.nome else 'U')|upper }}</span>
+      <div class="access-identity"><strong data-account-name>{{ item.nome if item and item.nome else 'Novo usuário' }}</strong><span><span data-account-status>{{ 'Inativa' if item and item.ativo in [0,'0',false] else 'Ativa' }}</span>{% if item and item.username %} · {{ item.username }}{% endif %}</span></div>
+      <div class="access-role"><label class="form-label" for="usuario-role">Perfil</label><select name="role" id="usuario-role" class="form-select"><option value="user" {% if not item or item.role != 'admin' %}selected{% endif %}>Usuário</option><option value="admin" {% if item and item.role == 'admin' %}selected{% endif %}>Administrador</option></select></div>
+    </div>
+    <details class="access-account-details" {% if acao == 'Novo' or request.method == 'POST' %}open{% endif %}>
+      <summary>Dados da conta <span>Nome, vínculo e senha</span><i class="fa fa-chevron-down" aria-hidden="true"></i></summary>
+      <div class="access-fields">
+        <div><label class="form-label" for="usuario-nome">Nome completo *</label><input type="text" name="nome" id="usuario-nome" maxlength="200" class="form-control" value="{{ item.nome if item else '' }}" placeholder="Ex: João Silva" required></div>
+        <div><label class="form-label" for="usuario-login">Nome de usuário *</label><input type="text" name="username" id="usuario-login" maxlength="32" class="form-control" value="{{ item.username if item else '' }}" placeholder="joao.silva" {% if acao == 'Editar' %}readonly{% endif %} required><p class="access-help">{% if acao == 'Editar' %}Nome de usuário não pode ser alterado.{% else %}Use de 3 a 32 caracteres: letras, números, ponto, sublinhado ou hífen.{% endif %}</p></div>
+        <div><label class="form-label" for="usuario-ativo">Situação</label><select name="ativo" id="usuario-ativo" class="form-select"><option value="1" {% if not item or item.ativo in [1,'1',true] %}selected{% endif %}>Ativo</option><option value="0" {% if item and item.ativo in [0,'0',false] %}selected{% endif %}>Inativo</option></select></div>
+        <div><label class="form-label" for="usuario-funcionario">Funcionário vinculado</label><select name="funcionario_id" id="usuario-funcionario" class="form-select"><option value="">Nenhum</option>{% for f in funcionarios %}<option value="{{ f.id }}" {% if item and item.funcionario_id|string == f.id|string %}selected{% endif %}>{{ f.nome }}{% if f.funcao %} · {{ f.funcao }}{% endif %}{% if f.status != 'Ativo' %} ({{ f.status }}){% endif %}</option>{% endfor %}{% if item and item.funcionario_id and item.funcionario_id|string not in funcionarios|map(attribute='id')|map('string')|list %}<option value="{{ item.funcionario_id }}" selected>Vínculo anterior #{{ item.funcionario_id }} · confira antes de alterar</option>{% endif %}</select><p class="access-help">Necessário para operar movimentações e kits no próprio nome.</p></div>
+        <div class="access-field-wide"><label class="form-label" for="usuario-senha">Senha {% if acao == 'Editar' %}(deixe em branco para não alterar){% else %}*{% endif %}</label><input type="password" name="senha" id="usuario-senha" maxlength="200" class="form-control" placeholder="10 ou mais caracteres" {% if acao == 'Novo' %}required{% endif %} autocomplete="new-password"><p class="access-help">Use de 10 a 200 caracteres, com letras maiúsculas, minúsculas e números. Evite sequências previsíveis e repetições.</p></div>
+      </div>
+    </details>
+  </section>
+
+  <section class="access-admin" aria-labelledby="access-admin-title" hidden>
+    <div class="access-admin-symbol"><i class="fa fa-shield-halved" aria-hidden="true"></i></div><h2 id="access-admin-title">Acesso integral ao sistema</h2><p>O perfil Administrador pode acessar todos os módulos e ações. Para definir permissões individuais, selecione o perfil Usuário.</p><div class="access-admin-list"><span><i class="fa fa-check" aria-hidden="true"></i> Todos os módulos</span><span><i class="fa fa-check" aria-hidden="true"></i> Gestão de usuários</span><span><i class="fa fa-check" aria-hidden="true"></i> Configurações e recuperação</span></div>
+  </section>
+
+  <div data-permissions-editor>
+    <noscript><p class="access-notice">Administrador tem acesso integral. As opções abaixo definem os acessos do perfil Usuário. Operar e gerenciar incluem consulta; as dependências serão conferidas ao salvar.</p></noscript>
+    <div class="access-mobile-picker" hidden><label class="form-label" for="access-module-picker">Módulo</label><select id="access-module-picker" class="form-select" aria-controls="access-panels">{% for modulo,nome,acoes in permissoes_catalogo %}<option value="{{ modulo }}">{{ meta[modulo][0] }}</option>{% endfor %}</select></div>
+    <div class="access-workspace">
+      <nav class="access-modules" aria-label="Módulos de permissões" hidden>
+        <div class="access-modules-title"><span>Módulos</span><span>{{ permissoes_catalogo|length }}</span></div>
+        {% set grupos = namespace(atual='') %}
+        {% for modulo,nome,acoes in permissoes_catalogo %}
+          {% if grupos.atual != meta[modulo][2] %}<p class="access-group-title">{{ meta[modulo][2] }}</p>{% set grupos.atual = meta[modulo][2] %}{% endif %}
+          <button type="button" class="access-module-button" data-module="{{ modulo }}" aria-controls="access-panel-{{ modulo }}" aria-pressed="false"><i class="fa fa-{{ meta[modulo][1] }}" aria-hidden="true"></i><span>{{ meta[modulo][0] }}</span><span class="access-module-count" data-count="{{ modulo }}"></span></button>
+        {% endfor %}
+      </nav>
+      <div id="access-panels" class="access-panels">
+        {% for modulo,nome,acoes in permissoes_catalogo %}
+        <section class="access-panel" id="access-panel-{{ modulo }}" data-panel="{{ modulo }}" data-name="{{ meta[modulo][0] }}" aria-labelledby="access-title-{{ modulo }}">
+          <header class="access-panel-header"><span class="access-panel-icon"><i class="fa fa-{{ meta[modulo][1] }}" aria-hidden="true"></i></span><div><p>{{ meta[modulo][2] }}</p><h2 id="access-title-{{ modulo }}">{{ nome }}</h2></div></header>
+          <p class="access-panel-description">{{ meta[modulo][3] }}</p>
+          <div class="access-options"><h3>Acesso e rotina</h3>{% for acao in acoes if acao in ['ver','operar','gerenciar'] %}{{ opcao(modulo,acao,nome) }}{% endfor %}</div>
+          {% if acoes|reject('in',['ver','operar','gerenciar'])|list|length %}<div class="access-options"><h3>Ações específicas</h3>{% for acao in acoes if acao not in ['ver','operar','gerenciar'] %}{{ opcao(modulo,acao,nome) }}{% endfor %}</div>{% endif %}
+          <div class="access-effective" hidden><i class="fa fa-shield-halved" aria-hidden="true"></i><div><strong>Acesso efetivo</strong><span data-effective="{{ modulo }}"></span></div></div>
+        </section>
+        {% endfor %}
+      </div>
+    </div>
+    <p class="access-help access-dependency-note">Consultar permite ler e pesquisar. As ações que dependem de outra permissão incluem esse acesso automaticamente. Configurações, usuários, lixeira e recuperação são exclusivos de administradores.</p>
+  </div>
+
+  <footer class="access-footer"><div class="access-footer-text"><span class="access-save-state" role="status" aria-live="polite" data-change-status>Confira os acessos antes de salvar.</span>{% if acao == 'Editar' %}<span class="access-version-note">Se outra pessoa editar este cadastro, o sistema pedirá uma nova conferência. {% if can_route('editar_usuario') %}<a href="{{ url_for('editar_usuario', id_=item.id) }}">Reabrir dados atuais</a>{% endif %}</span>{% endif %}</div><div class="access-footer-actions">{% if can_route('setup') %}<a href="{{ url_for('setup') }}" class="access-cancel">Cancelar</a>{% endif %}<button type="submit" class="btn-ob"><i class="fa fa-{{ 'plus' if acao == 'Novo' else 'check' }}" aria-hidden="true"></i> {{ 'Criar Usuário' if acao == 'Novo' else 'Salvar Alterações' }}</button></div></footer>
+</form>
+{% endblock %}
+{% block extra_js %}<script src="{{ url_for('static', filename='js/permissoes.js') }}?v={{ asset_v }}" defer></script>{% endblock %}

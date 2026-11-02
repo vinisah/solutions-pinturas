@@ -6,22 +6,22 @@
 <div class="ph">
   <div class="ph-body">
     <h1><i class="fa fa-dolly me-2"></i>Retirar Kits</h1>
-    <p>Selecione os kits e o responsável. Itens em falta no estoque não saem.</p>
+    <p>Selecione os kits, o responsável e a obra. O lote só será registrado após a conferência de todos os itens.</p>
   </div>
 </div>
 
 <div class="form-card">
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <input type="hidden" name="form_token" value="{{ form_token }}">
+    <input type="hidden" name="operacao_token" value="{{ operacao_token }}">
 
     <div class="mb-3">
-      <label class="form-label">Responsável *</label>
+      <label for="kit-responsavel_id" class="form-label">Responsável *</label>
       {% if is_priv %}
-      <select name="responsavel_id" class="form-select" required>
-        <option value="">— Selecione o responsável —</option>
+      <select id="kit-responsavel_id" name="responsavel_id" class="form-select" required>
+        <option value="">Selecione o responsável</option>
         {% for f in funcionarios %}
-        <option value="{{ f.id }}">{{ f.nome }}{% if f.funcao %} — {{ f.funcao }}{% endif %}</option>
+        <option value="{{ f.id }}" {% if request.form.get('responsavel_id') == f.id|string %}selected{% endif %}>{{ f.nome }}{% if f.funcao %} · {{ f.funcao }}{% endif %}</option>
         {% endfor %}
       </select>
       {% else %}
@@ -36,11 +36,11 @@
     </div>
 
     <div class="mb-3">
-      <label class="form-label">Obra (centro de custo) *</label>
-      <select name="obra_id" class="form-select" required>
-        <option value="">— Selecione a obra —</option>
+      <label for="kit-obra_id" class="form-label">Obra (centro de custo) *</label>
+      <select id="kit-obra_id" name="obra_id" class="form-select" required>
+        <option value="">Selecione a obra</option>
         {% for o in obras %}
-        <option value="{{ o.id }}">{{ o.nome }}{% if o.status %} ({{ o.status }}){% endif %}</option>
+        <option value="{{ o.id }}" {% if request.form.get('obra_id') == o.id|string %}selected{% endif %}>{{ o.nome }}{% if o.status %} ({{ o.status }}){% endif %}</option>
         {% endfor %}
       </select>
       <div style="font-size:11px;color:var(--gray-400);margin-top:4px">O material consumido na retirada será lançado nesta obra.</div>
@@ -53,14 +53,14 @@
         {% for k in kits %}
         <div style="display:flex;align-items:center;gap:10px">
           <label style="display:flex;align-items:center;gap:10px;cursor:pointer;flex:1">
-            <input type="checkbox" name="kit_ids" value="{{ k.id }}">
+            <input type="checkbox" name="kit_ids" value="{{ k.id }}" {% if k.id|string in request.form.getlist('kit_ids') %}checked{% endif %}>
             <span style="font-weight:600">{{ k.nome }}</span>
             {% if k.codigo %}<span class="code">{{ k.codigo }}</span>{% endif %}
             <span style="font-size:12px;color:var(--gray-400)">{{ k.itens|length }} item(ns)</span>
           </label>
           <div style="display:flex;align-items:center;gap:5px">
             <span style="font-size:12px;color:var(--gray-400)">Qtd</span>
-            <input type="number" name="qtd_{{ k.id }}" value="1" min="1" max="99"
+            <input type="number" aria-label="Quantidade de {{ k.nome }}" name="qtd_{{ k.id }}" value="{{ request.form.get('qtd_' ~ k.id, '1') }}" min="1" max="100"
                    class="form-control form-control-sm" style="width:70px">
           </div>
         </div>
@@ -70,9 +70,11 @@
       </div>
     </div>
 
+    <label class="d-block"><input type="checkbox" name="permitir_faltas" value="1" {% if request.form.get('permitir_faltas') == '1' %}checked{% endif %}> Aceito retirar kits incompletos, com as faltas registradas no histórico.</label>
+    <p>Sem esta opção, qualquer item indisponível impede a retirada do lote inteiro. Nenhuma unidade de kit será registrada vazia.</p>
     <div class="d-flex gap-2 mt-4">
       <button type="submit" class="btn-ob"><i class="fa fa-dolly me-1"></i>Confirmar Retirada</button>
-      <a href="{{ url_for('kits') }}" class="btn-ob-outline">Cancelar</a>
+      {% if can_route('kits') %}<a href="{{ url_for('kits') }}" class="btn-ob-outline">Cancelar</a>{% endif %}
     </div>
   </form>
 </div>

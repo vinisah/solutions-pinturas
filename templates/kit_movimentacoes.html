@@ -8,14 +8,14 @@
     <h1><i class="fa fa-right-left me-2"></i>Movimentações de Kits</h1>
     <p>Retiradas em campo, devoluções e aprovações</p>
   </div>
-  <a href="{{ url_for('kit_retirar') }}" class="btn-ob"><i class="fa fa-dolly me-1"></i>Retirar Kit</a>
+  {% if current_user.role == 'admin' or can('kits.operar') %}{% if can_route('kit_retirar') %}<a href="{{ url_for('kit_retirar') }}" class="btn-ob"><i class="fa fa-dolly me-1"></i>Retirar Kit</a>{% endif %}{% endif %}
 </div>
 
 <div class="tcard">
   <div class="table-responsive">
-    <table class="table mb-0">
+    <table class="table mb-0" data-ui-records data-ui-primary="0" data-ui-meta="2" data-ui-status="4">
       <thead>
-        <tr><th scope="col">Kit</th><th scope="col">Responsável</th><th scope="col">Saída</th><th scope="col">Status</th><th scope="col">Ações</th></tr>
+        <tr><th scope="col">Kit</th><th scope="col">Responsável</th><th scope="col">Obra na retirada</th><th scope="col">Saída</th><th scope="col">Status</th><th scope="col">Ações</th></tr>
       </thead>
       <tbody>
         {% for r in retiradas %}
@@ -23,33 +23,35 @@
           <td><strong>{{ r.kit_nome }}</strong>{% if r.kit_codigo %} <span class="code">{{ r.kit_codigo }}</span>{% endif %}
             {% if r.faltou %}<div style="font-size:11px;color:var(--red)"><i class="fa fa-triangle-exclamation"></i> {{ r.faltou|length }} item(ns) faltaram no estoque</div>{% endif %}
           </td>
-          <td>{{ r.responsavel_nome or '—' }}</td>
-          <td style="font-size:.85rem;color:var(--gray-400)">{{ r.data_saida }}</td>
+          <td>{{ r.responsavel_nome or 'Não informado' }}</td>
+          <td>{{ r.obra_nome or 'Obra não registrada' }}</td>
+          <td style="font-size:.85rem;color:var(--gray-400)">{{ r.data_saida|data_br }}</td>
           <td>
             {% if r.status == 'Em Campo' %}<span class="bs bs-emuso">Em Campo</span>
             {% elif r.status == 'Aguardando Aprovação' %}<span class="bs bs-critico">Aguardando Aprovação</span>
             {% else %}<span class="bs bs-ok">Devolvido</span>{% endif %}
           </td>
           <td>
-            {% if r.status == 'Em Campo' %}
-              <a href="{{ url_for('kit_devolver', retirada_id=r.id) }}" class="btn btn-ob-outline btn-ob-sm">
+            {% if can_route('kit_detalhe') %}<a class="btn-ob-outline btn-ob-sm" href="{{ url_for('kit_detalhe', retirada_id=r.id) }}">Histórico</a>{% endif %}
+            {% if r.status == 'Em Campo' and pode_operar('kits', r.responsavel_id) %}
+              {% if can_route('kit_devolver') %}<a href="{{ url_for('kit_devolver', retirada_id=r.id) }}" class="btn btn-ob-outline btn-ob-sm">
                 <i class="fa fa-rotate-left me-1"></i>Devolver
-              </a>
+              </a>{% endif %}
             {% elif r.status == 'Aguardando Aprovação' %}
-              {% if current_user.role == 'admin' %}
-              <a href="{{ url_for('kit_aprovar', retirada_id=r.id) }}" class="btn btn-ob btn-ob-sm">
+              {% if can('kits.aprovar') %}
+              {% if can_route('kit_aprovar') %}<a href="{{ url_for('kit_aprovar', retirada_id=r.id) }}" class="btn btn-ob btn-ob-sm">
                 <i class="fa fa-check me-1"></i>Aprovar Devolução
-              </a>
+              </a>{% endif %}
               {% else %}
               <span style="font-size:12px;color:var(--gray-400)">Aguardando admin</span>
               {% endif %}
             {% else %}
-              <span style="font-size:12px;color:var(--gray-400)">{{ r.data_devolucao or '' }}</span>
+              <span style="font-size:12px;color:var(--gray-400)">{{ r.data_devolucao|data_br or '' }}</span>
             {% endif %}
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="5" class="text-center py-5 text-muted">
+        <tr><td colspan="6" class="text-center py-5 text-muted">
           <i class="fa fa-box-open fa-2x mb-2 d-block opacity-25"></i>Nenhuma retirada registrada.
         </td></tr>
         {% endfor %}

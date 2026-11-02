@@ -26,42 +26,27 @@
   <h1><i class="fa fa-book me-2"></i>{{ d.numero }}
     <span class="dj-badge" style="background:var(--amber-light);color:var(--amber-dark)">{{ d.status }}</span>
   </h1>
-  <p>{{ d.cliente_nome or d.obra_cliente_txt or '' }} — {{ d.obra_nome }}{% if d.setor_nome %} / {{ d.setor_nome }}{% endif %} — {{ d.data | data_br }}</p>
+  <p>{{ d.cliente_nome or d.obra_cliente_txt or '' }} · {{ d.obra_nome }}{% if d.setor_nome %} / {{ d.setor_nome }}{% endif %} · {{ d.data | data_br }}</p>
 </div>
 
 <div class="d-flex gap-2 mb-3 flex-wrap no-print">
-  <a href="{{ url_for('diarios') }}" class="btn-ob-outline"><i class="fa fa-arrow-left"></i> Diários</a>
-  {% if d.status in ('Rascunho', 'Correção') %}
-  <a href="{{ url_for('editar_diario', id_=d.id) }}" class="btn-ob-outline"><i class="fa fa-pen"></i> Editar</a>
-  <form method="post" action="{{ url_for('enviar_diario', id_=d.id) }}" style="display:inline">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button class="btn-ob" type="submit"><i class="fa fa-paper-plane"></i> Enviar p/ revisão</button>
-  </form>
+  {% if can_route('diarios') %}<a href="{{ url_for('diarios') }}" class="btn-ob-outline"><i class="fa fa-arrow-left"></i> Diários</a>{% endif %}
+  {% if can_route('historico_diarios') %}<a href="{{ url_for('historico_diarios', diario=d.id) }}" class="btn-ob-outline">Histórico de revisões</a>{% endif %}
+  {% if d.status in ('Rascunho', 'Correção') and (current_user.role == 'admin' or can('diario.operar')) %}
+  {% if can_route('editar_diario') %}<a href="{{ url_for('editar_diario', id_=d.id) }}" class="btn-ob-outline"><i class="fa fa-pen"></i> Editar</a>{% endif %}
+  {% if can_route('enviar_diario') %}<a href="{{ url_for('enviar_diario', id_=d.id) }}" class="btn-ob">Enviar para revisão</a>{% endif %}
   {% endif %}
-  {% if d.status == 'Enviado' and current_user.role == 'admin' %}
-  <form method="post" action="{{ url_for('aprovar_diario', id_=d.id) }}" style="display:inline">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button class="btn-ob" type="submit"><i class="fa fa-check"></i> Aprovar</button>
-  </form>
-  <form method="post" action="{{ url_for('correcao_diario', id_=d.id) }}" style="display:inline"
-        onsubmit="var o=prompt('Motivo da correção:'); if(o===null) return false; this.obs.value=o; return true;">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <input type="hidden" name="obs" value="">
-    <button class="btn-ob-outline" type="submit"><i class="fa fa-rotate-left"></i> Pedir correção</button>
-  </form>
+  {% if d.status == 'Enviado' and can('diario.aprovar') %}
+  {% if can_route('aprovar_diario') %}<a href="{{ url_for('aprovar_diario', id_=d.id) }}" class="btn-ob">Aprovar</a>{% endif %}
+  {% if can_route('correcao_diario') %}<a href="{{ url_for('correcao_diario', id_=d.id) }}" class="btn-ob-outline">Pedir correção</a>{% endif %}
   {% endif %}
   <div style="flex:1"></div>
-  <form method="post" action="{{ url_for('duplicar_diario', id_=d.id) }}" style="display:inline">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button class="btn-ob-outline" type="submit" title="Duplicar como base de um novo dia"><i class="fa fa-copy"></i> Duplicar</button>
-  </form>
-  <a href="{{ url_for('diario_pdf', id_=d.id) }}" class="btn-ob-outline"><i class="fa fa-file-pdf"></i> PDF</a>
-  {% if current_user.role == 'admin' and d.status != 'Aprovado' %}
-  <form method="post" action="{{ url_for('excluir_diario', id_=d.id) }}" style="display:inline"
-        onsubmit="return confirm('Excluir este diário?')">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button class="btn-ob-outline" type="submit"><i class="fa fa-trash"></i></button>
-  </form>
+  {% if current_user.role == 'admin' or can('diario.operar') %}
+  {% if can_route('duplicar_diario') %}<a href="{{ url_for('duplicar_diario', id_=d.id) }}" class="btn-ob-outline">Duplicar como novo rascunho</a>{% endif %}
+  {% endif %}
+  {% if can_route('diario_pdf') %}<a href="{{ url_for('diario_pdf', id_=d.id) }}" class="btn-ob-outline"><i class="fa fa-file-pdf"></i> PDF</a>{% endif %}
+  {% if can('diario.excluir') and d.status != 'Aprovado' %}
+  {% if can_route('excluir_diario') %}<a href="{{ url_for('excluir_diario', id_=d.id) }}" class="btn-ob-outline"><i class="fa fa-trash"></i> Enviar à lixeira</a>{% endif %}
   {% endif %}
 </div>
 
@@ -77,10 +62,10 @@
       <div class="dj-sec">
         <div class="dj-sec-t">Identificação</div>
         <div class="row g-2" style="font-size:.9rem">
-          <div class="col-6"><strong>Equipe:</strong> {{ d.equipe_nome or '—' }}</div>
-          <div class="col-6"><strong>Responsável:</strong> {{ d.responsavel or '—' }}</div>
-          <div class="col-6"><strong>Horário:</strong> {{ d.hora_inicio or '—' }} às {{ d.hora_fim or '—' }}</div>
-          <div class="col-6"><strong>Clima:</strong> {{ d.clima or '—' }}</div>
+          <div class="col-6"><strong>Equipe:</strong> {{ d.equipe_nome or 'Não informado' }}</div>
+          <div class="col-6"><strong>Responsável:</strong> {{ d.responsavel or 'Não informado' }}</div>
+          <div class="col-6"><strong>Horário:</strong> {{ d.hora_inicio or 'Não informado' }} às {{ d.hora_fim or 'Não informado' }}</div>
+          <div class="col-6"><strong>Clima:</strong> {{ d.clima or 'Não informado' }}</div>
           <div class="col-6"><strong>Status da área:</strong> {{ d.status_area }}</div>
         </div>
         {% if d.resumo %}<p class="mt-2 mb-0" style="font-size:.9rem">{{ d.resumo }}</p>{% endif %}
@@ -89,7 +74,7 @@
       <div class="dj-sec">
         <div class="dj-sec-t">Serviços executados ({{ d.servicos|length }})</div>
         {% for s in d.servicos %}
-        <div style="font-size:.9rem">• {{ s.descricao }}{% if s.local_especifico %} — <em>{{ s.local_especifico }}</em>{% endif %}{% if s.percentual %} ({{ s.percentual|int }}%){% endif %}</div>
+        <div style="font-size:.9rem">• {{ s.descricao }}{% if s.local_especifico %} · <em>{{ s.local_especifico }}</em>{% endif %}{% if s.percentual %} ({{ s.percentual|int }}%){% endif %}</div>
         {% else %}<div class="text-muted">Nenhum serviço registrado.</div>{% endfor %}
       </div>
 
@@ -97,7 +82,7 @@
       <div class="dj-sec">
         <div class="dj-sec-t">Materiais / cores</div>
         {% for m in d.materiais %}
-        <div style="font-size:.9rem">• {{ m.material }}{% if m.quantidade %} — {{ m.quantidade }} {{ m.unidade }}{% endif %}{% if m.cor %} — cor: {{ m.cor }}{% endif %}</div>
+        <div style="font-size:.9rem">• {{ m.material }}{% if m.quantidade %} · {{ m.quantidade }} {{ m.unidade }}{% endif %}{% if m.cor %} · cor: {{ m.cor }}{% endif %}</div>
         {% endfor %}
       </div>
       {% endif %}
@@ -105,7 +90,7 @@
       <div class="dj-sec">
         <div class="dj-sec-t">Efetivo ({{ d.efetivo|length }})</div>
         {% for e in d.efetivo %}
-        <div style="font-size:.9rem">• {{ e.nome }}{% if e.funcao_dia %} ({{ e.funcao_dia }}){% endif %}{% if e.hora_inicio and e.hora_fim %} — {{ e.hora_inicio }} às {{ e.hora_fim }}{% endif %}</div>
+        <div style="font-size:.9rem">• {{ e.nome }}{% if e.funcao_dia %} ({{ e.funcao_dia }}){% endif %}{% if e.hora_inicio and e.hora_fim %} · {{ e.hora_inicio }} às {{ e.hora_fim }}{% endif %}</div>
         {% else %}<div class="text-muted">Ninguém registrado.</div>{% endfor %}
       </div>
 
@@ -121,8 +106,8 @@
       <div class="dj-sec">
         <div class="dj-sec-t">Segurança / DDS</div>
         <div style="font-size:.9rem">
-          • DDS realizado: <strong>{{ 'Sim' if d.dds else 'Não' if d.dds is not none else '—' }}</strong>{% if d.dds_tema %} — {{ d.dds_tema }}{% endif %}<br>
-          • EPIs conferidos: <strong>{{ 'Sim' if d.epis else 'Não' if d.epis is not none else '—' }}</strong><br>
+          • DDS realizado: <strong>{{ 'Sim' if d.dds else 'Não' if d.dds is not none else 'Não informado' }}</strong>{% if d.dds_tema %} · {{ d.dds_tema }}{% endif %}<br>
+          • EPIs conferidos: <strong>{{ 'Sim' if d.epis else 'Não' if d.epis is not none else 'Não informado' }}</strong><br>
           • Área isolada/sinalizada: {{ 'Sim' if d.area_isolada else 'Não' }}<br>
           {% set recursos = [] %}
           {% if d.trabalho_altura %}{% set _ = recursos.append('Trabalho em altura') %}{% endif %}
@@ -138,7 +123,7 @@
       <div class="dj-sec">
         <div class="dj-sec-t">Pendências / interferências</div>
         {% for p in d.pendencias %}
-        <div style="font-size:.9rem">• {{ p.descricao }} <em>[{{ p.tipo }}]</em> — {{ p.status }}{% if p.responsavel_solucao %} (resp.: {{ p.responsavel_solucao }}){% endif %}</div>
+        <div style="font-size:.9rem">• {{ p.descricao }} <em>[{{ p.tipo }}]</em> · {{ p.status }}{% if p.responsavel_solucao %} (resp.: {{ p.responsavel_solucao }}){% endif %}</div>
         {% else %}
         <div style="font-size:.9rem">{{ 'Sem pendências no dia.' if d.sem_pendencias else 'Nada registrado (pendente de preenchimento).' }}</div>
         {% endfor %}
@@ -153,39 +138,37 @@
       <div class="dj-galeria mb-2">
         {% for f in d.fotos %}
         <div class="dj-foto">
-          <a href="{{ url_for('diario_foto', nome=f.arquivo) }}" target="_blank" rel="noopener">
+          {% if can_route('diario_foto') %}<a href="{{ url_for('diario_foto', nome=f.arquivo) }}" target="_blank" rel="noopener">
             <img src="{{ url_for('diario_foto', nome=f.arquivo) }}" alt="{{ f.legenda or f.categoria }}">
-          </a>
+          </a>{% endif %}
           <div class="leg">{{ f.legenda or f.categoria }}
-            {% if d.status in ('Rascunho', 'Correção') %}
-            <form method="post" action="{{ url_for('excluir_diario_foto', foto_id=f.id) }}" style="display:inline;float:right"
-                  onsubmit="return confirm('Remover foto?')">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <button type="submit" style="border:none;background:none;color:var(--gray-400);cursor:pointer"><i class="fa fa-trash"></i></button>
-            </form>
+            {% if d.status in ('Rascunho', 'Correção') and (current_user.role == 'admin' or can('diario.operar')) %}
+            {% if can_route('excluir_diario_foto') %}<a href="{{ url_for('excluir_diario_foto', foto_id=f.id) }}" aria-label="Conferir remoção da foto {{ f.legenda or f.categoria }}" style="float:right;color:var(--gray-400)"><i class="fa fa-trash"></i></a>{% endif %}
             {% endif %}
           </div>
         </div>
         {% else %}
-        <div class="text-muted" style="grid-column:1/-1">Nenhuma foto — obrigatória p/ enviar.</div>
+        <div class="text-muted" style="grid-column:1/-1">Adicione pelo menos uma foto para enviar.</div>
         {% endfor %}
       </div>
-      {% if d.status in ('Rascunho', 'Correção') and d.fotos|length < max_fotos %}
+      {% if d.status in ('Rascunho', 'Correção') and d.fotos|length < max_fotos and (current_user.role == 'admin' or can('diario.operar')) %}
       <form method="post" action="{{ url_for('diario_foto_upload', id_=d.id) }}"
             enctype="multipart/form-data" id="form-fotos" class="no-print">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="operacao_token" value="{{ fotos_token }}">
+        <input type="hidden" name="versao" value="{{ d.versao }}">
         <div class="row g-2">
           <div class="col-12">
             <input type="file" name="fotos" id="input-fotos" class="form-control"
-                   accept="image/*" multiple>
+                   accept="image/jpeg,image/png,image/webp" multiple required aria-label="Fotos do diário">
           </div>
           <div class="col-6">
-            <select name="categoria" class="form-select form-select-sm">
+            <select name="categoria" class="form-select form-select-sm" aria-label="Categoria das fotos">
               {% for c in categorias_foto %}<option>{{ c }}</option>{% endfor %}
             </select>
           </div>
           <div class="col-6">
-            <input type="text" name="legenda" class="form-control form-control-sm" placeholder="Legenda">
+            <input type="text" name="legenda" class="form-control form-control-sm" placeholder="Legenda" maxlength="1000" aria-label="Legenda das fotos">
           </div>
           <div class="col-12">
             <button type="submit" class="btn-ob btn-ob-sm w-100" id="btn-fotos">
@@ -193,7 +176,7 @@
             </button>
             <div class="text-muted mt-1" style="font-size:.75rem">
               A foto é comprimida no celular antes de subir (economiza dados e espaço).
-              Se anexar muitas de uma vez, envie em lotes de 3 a 4.
+              O envio salva todas as fotos selecionadas juntas. Se houver erro, nenhuma foto desse envio será anexada.
             </div>
           </div>
         </div>
@@ -225,18 +208,19 @@
   };
 
   // Compressão de foto no navegador (canvas): redimensiona p/ máx 1280px
-  // e re-encoda JPEG q=0.72 — servidor rejeita acima de 400KB.
+  // e re-encoda JPEG q=0.72 · servidor rejeita acima de 400KB.
   var input = document.getElementById('input-fotos');
   var form = document.getElementById('form-fotos');
   if (!input || !form) return;
   var MAX_DIM = 1280, QUALITY = 0.72;
 
   function comprime(file) {
-    return new Promise(function (resolve) {
+    return new Promise(function (resolve, reject) {
       if (!file.type.match(/^image\//)) return resolve(file);
       var img = new Image();
       var url = URL.createObjectURL(file);
       img.onload = function () {
+        try {
         var w = img.width, h = img.height;
         var escala = Math.min(1, MAX_DIM / Math.max(w, h));
         var cv = document.createElement('canvas');
@@ -245,9 +229,13 @@
         URL.revokeObjectURL(url);
         cv.toBlob(function (blob) {
           if (!blob || blob.size >= file.size) return resolve(file);
-          resolve(new File([blob], file.name.replace(/\.\w+$/, '.jpg'),
+          resolve(new File([blob], file.name.replace(/\.[^.]*$/, '') + '.jpg',
                            { type: 'image/jpeg' }));
         }, 'image/jpeg', QUALITY);
+        } catch (error) {
+          URL.revokeObjectURL(url);
+          reject(error);
+        }
       };
       img.onerror = function () { URL.revokeObjectURL(url); resolve(file); };
       img.src = url;
@@ -258,6 +246,8 @@
     if (form.dataset.pronto === '1') return;   // já comprimido, envia
     if (!input.files.length) return;           // nada a fazer
     ev.preventDefault();
+    if (form.dataset.preparando === '1') return;
+    form.dataset.preparando = '1';
     var btnF = document.getElementById('btn-fotos');
     btnF.disabled = true;
     btnF.innerHTML = '<i class="fa fa-spinner fa-spin me-1"></i>Comprimindo…';
@@ -267,6 +257,12 @@
       input.files = dt.files;
       form.dataset.pronto = '1';
       form.submit();
+    }).catch(function () {
+      form.dataset.pronto = '';
+      form.dataset.preparando = '';
+      btnF.disabled = false;
+      btnF.textContent = 'Tentar anexar novamente';
+      alert('Não foi possível preparar as fotos. Selecione as imagens novamente e tente enviar.');
     });
   });
 })();

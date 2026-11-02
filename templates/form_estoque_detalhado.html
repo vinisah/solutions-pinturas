@@ -1,0 +1,60 @@
+{% extends 'base.html' %}
+{% import 'macros/_ui.html' as ui %}
+{% block title %}{{ acao }} item de estoque{% endblock %}
+{% block topbar_title %}{{ acao }} item de estoque{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static',filename='css/estoque-cadastro.css') }}?v={{ asset_v }}">{% endblock %}
+{% block content %}
+{% set tipo_atual = (item.tipo_item if item and item.tipo_item else tipo_item)|default('Estoque') %}
+{% set voltar = 'estoque_epis' if tipo_atual == 'EPI' else 'estoque_uniformes' if tipo_atual == 'Uniforme' else 'estoque' %}
+<section class="stock-catalog">
+  <a class="stock-back" href="{{ url_for(voltar) }}">← Voltar ao {{ 'catálogo de EPI' if tipo_atual == 'EPI' else 'estoque' }}</a>
+  <div class="ph"><div class="ph-body"><h1>{{ acao }} item de estoque</h1><p>Uma ficha completa para reconhecer o produto e encontrá-lo com facilidade.</p></div><span class="stock-optional">* Campos obrigatórios</span></div>
+  <form method="post" enctype="multipart/form-data" class="stock-editor" id="stock-editor">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="operacao_token" value="{{ operacao_token }}">
+    {% if acao == 'Editar' %}<input type="hidden" name="versao" value="{{ item.versao }}">{% endif %}
+    <div class="stock-editor-main">
+      <section class="stock-panel"><div class="stock-section-title"><span>01</span><div><h2>Identificação</h2><p>Nome, marca e características que diferenciam este item.</p></div></div>
+        <div class="stock-fields">
+          <div class="stock-field stock-wide"><label for="input-produto">Produto *</label><input class="form-control" id="input-produto" name="produto" required value="{{ item.produto if item else '' }}" placeholder="Ex.: Tinta acrílica premium"></div>
+          <div class="stock-field"><label for="tipo-item">Grupo *</label><select class="form-select" id="tipo-item" name="tipo_item" required>{% for tipo in ['Estoque','EPI','Uniforme'] %}<option value="{{ tipo }}" {% if tipo_atual == tipo %}selected{% endif %}>{{ 'Uniformes' if tipo == 'Uniforme' else tipo }}</option>{% endfor %}</select></div>
+          <div class="stock-field" id="campo-categoria"><label for="input-categoria">Categoria</label><select class="form-select" id="input-categoria" name="categoria"><option value="">Selecione...</option>{% set categorias=['Tinta','Massa Corrida','Primer','Verniz','Textura','Lixa','Solvente','Material','Outro'] %}{% if item and item.categoria and item.categoria not in categorias and tipo_atual == 'Estoque' %}<option selected>{{ item.categoria }}</option>{% endif %}{% for c in categorias %}<option {% if item and item.categoria == c %}selected{% endif %}>{{ c }}</option>{% endfor %}</select></div>
+          <div class="stock-field"><label for="input-marca">Marca</label><input class="form-control" id="input-marca" name="marca" maxlength="80" value="{{ item.marca or '' if item else '' }}" placeholder="Ex.: Suvinil, Atlas, 3M"></div>
+          <div class="stock-field"><label for="input-modelo">Modelo / referência</label><input class="form-control" id="input-modelo" name="modelo" maxlength="100" value="{{ item.modelo or '' if item else '' }}" placeholder="Ex.: Toque de Seda, linha 321"></div>
+          <div class="stock-field"><label for="input-codigo">Código interno</label><input class="form-control" id="input-codigo" name="codigo_interno" maxlength="40" value="{{ item.codigo_interno or '' if item else '' }}" placeholder="Ex.: TIN-001"><small>Opcional. Cada item deve ter um código próprio.</small></div>
+          <div class="stock-field"><label for="input-barras">Código de barras</label><input class="form-control" id="input-barras" name="codigo_barras" maxlength="64" value="{{ item.codigo_barras or '' if item else '' }}" placeholder="Digite ou use um leitor de código" autocomplete="off"></div>
+          <div class="stock-field stock-wide"><label for="input-especificacoes">Especificações do produto</label><textarea class="form-control" id="input-especificacoes" name="especificacoes" rows="3" maxlength="1000" placeholder="Ex.: Branco neve · acabamento fosco · lata de 18 L">{{ item.especificacoes or '' if item else '' }}</textarea><small>Informe cor, acabamento, medida, volume da embalagem ou aplicação.</small></div>
+          <div class="stock-field" id="campo-ca"><label for="ca">CA do EPI *</label><input class="form-control" id="ca" name="ca" value="{{ item.ca or '' if item else '' }}" placeholder="Certificado de Aprovação"></div>
+          <div class="stock-field" id="campo-tamanho"><label for="tamanho">Tamanho <span id="tamanho-obrigatorio">*</span></label><input class="form-control" id="tamanho" name="tamanho" maxlength="40" value="{{ item.tamanho or '' if item else '' }}" placeholder="Ex.: P, M, G, 42"></div>
+          <div class="stock-field stock-wide" id="campo-epi-grupo"><label for="epi-grupo">Categoria do EPI</label><input class="form-control" name="epi_grupo" id="epi-grupo" maxlength="80" value="{{ item.epi_grupo or '' if item else '' }}" placeholder="Ex.: Proteção das mãos"><small>Depois de salvar, adicione ou substitua a foto na ficha do EPI.</small></div>
+        </div>
+      </section>
+      <section class="stock-panel"><div class="stock-section-title"><span>02</span><div><h2>Armazenamento e reposição</h2><p>Onde guardar e quando repor o material.</p></div></div>
+        <div class="stock-fields">
+          <div class="stock-field stock-wide"><label for="input-localizacao">Localização no almoxarifado</label><input class="form-control" id="input-localizacao" name="localizacao" maxlength="120" value="{{ item.localizacao or '' if item else '' }}" placeholder="Ex.: Corredor A · prateleira 02 · caixa 3"></div>
+          <div class="stock-field"><label for="input-unidade">Unidade de controle</label><select class="form-select" name="unidade" id="input-unidade">{% set unidades=['UN','Litros','Kg','Par','Pacote','Rolo','Metro'] %}{% if item and item.unidade and item.unidade not in unidades %}<option selected>{{ item.unidade }}</option>{% endif %}{% for u in unidades %}<option {% if item and item.unidade == u %}selected{% endif %}>{{ u }}</option>{% endfor %}</select><small>Ex.: lata de 18 L contada por lata = UN.</small></div>
+          <div class="stock-field"><label for="input-estoque-min">Estoque mínimo</label><input class="form-control" type="number" name="estoque_min" id="input-estoque-min" min="0" max="1000000" step="0.01" value="{{ item.estoque_min if item else '0' }}"><small>Saldo igual ou abaixo desse valor aparece como crítico.</small></div>
+          <div class="stock-field stock-wide">{% if acao == 'Editar' %}<div class="stock-balance-note"><span>Saldo atual</span><strong>{{ item.quantidade|numero_br }} {{ item.unidade }}</strong><small>Para mudar o saldo, registre uma entrada, saída ou ajuste com justificativa.</small><a href="{{ url_for('estoque_historico',id_=item.id) }}">Consultar histórico</a></div>{% else %}<label for="input-quantidade">Saldo inicial</label><input class="form-control" type="number" id="input-quantidade" name="quantidade" step="0.01" min="0" max="1000000" value="{{ item.quantidade if item else '0' }}"><small>Quantidade física disponível agora. O valor será registrado no histórico.</small>{% endif %}</div>
+        </div>
+      </section>
+      <section class="stock-panel"><div class="stock-section-title"><span>03</span><div><h2>Compra e observações</h2><p>Informações para próximas compras e orientações da equipe.</p></div></div>
+        <div class="stock-fields">
+          <div class="stock-field"><label for="input-fornecedor">Fornecedor</label><input class="form-control" id="input-fornecedor" name="fornecedor" value="{{ item.fornecedor or '' if item else '' }}" placeholder="Nome do fornecedor"></div>
+          {% if can('estoque.financeiro') %}<div class="stock-field"><label for="input-preco-unit">Preço por unidade (R$)</label><input class="form-control" id="input-preco-unit" name="preco_unit" inputmode="decimal" placeholder="Ex.: 10,50" value="{{ ((item.preco_unit|string|replace('.', ',')) if item.preco_unit is number else item.preco_unit) if item and item.preco_unit is not none else '' }}"><small>Deixe vazio se o valor ainda não foi conferido.</small></div>{% else %}<p class="stock-muted">O preço é conferido por quem tem permissão financeira. O valor atual será preservado.</p>{% endif %}
+          <div class="stock-field stock-wide"><label for="input-observacoes">Observações</label><textarea class="form-control" id="input-observacoes" name="observacoes" rows="3" placeholder="Cuidados de armazenamento ou outras orientações">{{ item.observacoes or '' if item else '' }}</textarea></div>
+        </div>
+      </section>
+    </div>
+    <aside class="stock-editor-side" id="campo-foto">
+      <section class="stock-panel stock-photo-panel"><h2>Foto do produto</h2><p>Ajuda a equipe a reconhecer o material certo.</p>
+        <div class="stock-photo-preview" id="photo-preview">{% if item and item.foto_arquivo %}<img id="stock-photo-image" src="{{ url_for('estoque_foto',id_=item.id) }}" alt="Foto atual de {{ item.produto }}">{% else %}<img id="stock-photo-image" alt="Prévia da foto selecionada" hidden>{% endif %}<div id="stock-photo-empty" {% if item and item.foto_arquivo %}hidden{% endif %}><i class="fa fa-image" aria-hidden="true"></i><span>Sem foto</span></div></div>
+        <label class="stock-photo-label" for="stock-photo">{{ 'Substituir foto' if item and item.foto_arquivo else 'Selecionar foto' }}</label><input class="form-control" type="file" id="stock-photo" name="foto" accept="image/jpeg,image/png,image/webp" aria-describedby="stock-photo-help"><small id="stock-photo-help">JPG, PNG ou WebP, até 10 MB. No celular você pode escolher uma foto ou usar a câmera.</small>
+        {% if item and item.foto_arquivo %}<label class="stock-checkbox"><input type="checkbox" name="remover_foto" value="1" id="remover-foto"> Remover foto atual ao salvar</label>{% endif %}
+        {% if request.method == 'POST' %}<p class="stock-file-notice">Se havia uma foto selecionada, selecione-a novamente antes de salvar.</p>{% endif %}
+      </section>
+    </aside>
+    <div class="stock-form-footer"><p>Os campos complementares são opcionais.</p><div><a class="btn-ob-outline" href="{{ url_for(voltar) }}">Cancelar</a><button class="btn-ob" type="submit">{{ 'Salvar alterações' if acao == 'Editar' else 'Cadastrar item' }}</button></div>{% if acao == 'Editar' and request.method == 'POST' %}<p><a href="{{ url_for('editar_estoque', id_=item.id) }}">Reabrir cadastro atualizado</a> · guarde suas anotações antes de recarregar.</p>{% endif %}</div>
+  </form>
+</section>
+{% endblock %}
+{% block extra_js %}<script src="{{ url_for('static',filename='js/estoque-cadastro.js') }}?v={{ asset_v }}" defer></script>{% endblock %}

@@ -1,20 +1,20 @@
 {% extends "base.html" %}
-{% block title %}Ficha EPI — {{ func.nome }}{% endblock %}
-{% block topbar_title %}Ficha de EPI — {{ func.nome }}{% endblock %}
+{% block title %}Ficha EPI · {{ func.nome }}{% endblock %}
+{% block topbar_title %}Ficha de EPI · {{ func.nome }}{% endblock %}
 {% block content %}
 <div class="ph">
   <h1><i class="fa fa-shield-halved me-2"></i>{{ func.nome }}</h1>
-  <p>Ficha de entrega de EPIs (NR-6){% if func.funcao %} — {{ func.funcao }}{% endif %}.</p>
+  <p>Ficha de entrega de EPIs (NR-6){% if func.funcao %} · {{ func.funcao }}{% endif %}.</p>
   {% if func.excluido_em %}
-  <p><span class="bs bs-inativo">Funcionário desligado</span> Histórico disponível até {{ func.reter_ate }}.</p>
+  <p><span class="bs bs-inativo">Funcionário desligado</span> Histórico disponível até {{ func.reter_ate|data_br }}.</p>
   {% endif %}
 </div>
 
 <div class="d-flex gap-2 mb-3">
-  <a href="{{ url_for('epi_ficha_pdf', funcionario_id=func.id) }}" class="btn-ob">
+  {% if can_route('epi_ficha_pdf') %}<a href="{{ url_for('epi_ficha_pdf', funcionario_id=func.id) }}" class="btn-ob">
     <i class="fa fa-file-pdf me-1"></i>Baixar ficha (PDF)
-  </a>
-  <a href="{{ url_for('epi_ficha_lista') }}" class="btn-ob-outline ms-auto">← Voltar</a>
+  </a>{% endif %}
+  {% if can_route('epi_ficha_lista') %}<a href="{{ url_for('epi_ficha_lista') }}" class="btn-ob-outline ms-auto">← Voltar</a>{% endif %}
 </div>
 
 <div class="tcard">
@@ -36,12 +36,12 @@
       <tbody>
         {% for e in entregas %}
         <tr>
-          <td style="font-size:.8rem;color:var(--gray-400)">{{ e.timestamp[:16].replace('T',' ') if e.timestamp else '—' }}</td>
-          <td>{{ e.produto }}</td>
-          <td><span class="code">{{ e.ca or '—' }}</span></td>
-          <td>{{ e.quantidade|float|round(2) }} {{ e.unidade or '' }}</td>
-          <td style="font-size:.8rem;color:var(--gray-400)">{{ e.referencia or '—' }}</td>
-          <td style="font-size:.8rem">{{ e.usuario or '—' }}</td>
+          <td style="font-size:.8rem;color:var(--gray-400)">{{ e.data_hora_texto }}</td>
+          <td>{{ e.produto }}{% if e.item_tamanho %} · {{ e.item_tamanho }}{% endif %}{% if e.entrega_ref %}<div><a href="{{ url_for('epi_entrega',ref=e.entrega_ref) }}">Ver entrega e comprovante</a></div>{% endif %}</td>
+          <td><span class="code">{{ e.ca or 'Não informado' }}</span></td>
+          <td>{{ e.quantidade_texto }} {{ e.unidade }}</td>
+          <td style="font-size:.8rem;color:var(--gray-400)">{{ e.referencia or 'Não informado' }}</td>
+          <td style="font-size:.8rem">{{ e.usuario or 'Não informado' }}</td>
         </tr>
         {% else %}
         <tr><td colspan="6" class="text-center py-4 text-muted">Nenhuma entrega registrada.</td></tr>

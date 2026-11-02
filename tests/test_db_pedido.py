@@ -65,8 +65,8 @@ class TestConfirmarItensPedido:
     def test_todos_atendidos_resulta_concluido(self, conn):
         pid, item_ids = self._criar_pedido_com_itens(conn, 2)
         db.confirmar_itens_pedido(conn, pid, [
-            {"item_id": item_ids[0], "status_item": "Atendido"},
-            {"item_id": item_ids[1], "status_item": "Atendido"},
+            {"item_id": item_ids[0], "status_item": "Atendido", "motivo_sem_estoque": "Compra direta NF teste"},
+            {"item_id": item_ids[1], "status_item": "Atendido", "motivo_sem_estoque": "Compra direta NF teste"},
         ])
         status = conn.execute("SELECT status FROM pedidos WHERE id=?", (pid,)).fetchone()[0]
         assert status == "Concluído"
@@ -74,8 +74,8 @@ class TestConfirmarItensPedido:
     def test_todos_falta_resulta_nao_atendido(self, conn):
         pid, item_ids = self._criar_pedido_com_itens(conn, 2)
         db.confirmar_itens_pedido(conn, pid, [
-            {"item_id": item_ids[0], "status_item": "Falta"},
-            {"item_id": item_ids[1], "status_item": "Falta"},
+            {"item_id": item_ids[0], "status_item": "Falta", "motivo_falta": "Sem saldo"},
+            {"item_id": item_ids[1], "status_item": "Falta", "motivo_falta": "Sem saldo"},
         ])
         status = conn.execute("SELECT status FROM pedidos WHERE id=?", (pid,)).fetchone()[0]
         assert status == "Não Atendido"
@@ -83,8 +83,8 @@ class TestConfirmarItensPedido:
     def test_misto_resulta_concluido_c_faltas(self, conn):
         pid, item_ids = self._criar_pedido_com_itens(conn, 2)
         db.confirmar_itens_pedido(conn, pid, [
-            {"item_id": item_ids[0], "status_item": "Atendido"},
-            {"item_id": item_ids[1], "status_item": "Falta"},
+            {"item_id": item_ids[0], "status_item": "Atendido", "motivo_sem_estoque": "Compra direta NF teste"},
+            {"item_id": item_ids[1], "status_item": "Falta", "motivo_falta": "Sem saldo"},
         ])
         status = conn.execute("SELECT status FROM pedidos WHERE id=?", (pid,)).fetchone()[0]
         assert status == "Concluído c/ Faltas"
@@ -103,7 +103,7 @@ class TestConfirmarItensPedido:
         pid, item_ids = self._criar_pedido_com_itens(conn, 1)
         with pytest.raises(ValidationError, match="entre 0 e 1"):
             db.confirmar_itens_pedido(conn, pid, [{
-                "item_id": item_ids[0], "status_item": "Atendido",
+                "item_id": item_ids[0], "status_item": "Atendido", "motivo_sem_estoque": "Compra direta NF teste",
                 "quantidade_atendida": 2,
             }])
 
@@ -126,7 +126,7 @@ class TestConfirmarItensPedido:
     def test_atendido_sem_quantidade_assume_total_solicitado(self, conn):
         pid, item_ids = self._criar_pedido_com_itens(conn, 1)
         db.confirmar_itens_pedido(conn, pid, [{
-            "item_id": item_ids[0], "status_item": "Atendido",
+            "item_id": item_ids[0], "status_item": "Atendido", "motivo_sem_estoque": "Compra direta NF teste",
         }])
         qtd = conn.execute(
             "SELECT quantidade_atendida FROM pedido_itens WHERE id=?", (item_ids[0],)

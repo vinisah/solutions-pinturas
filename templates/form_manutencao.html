@@ -26,7 +26,7 @@
         Nenhum pedido ou detalhe é necessário agora. Custo, serviço e oficina serão informados somente na conclusão.
       </div>
       <div class="d-flex gap-2">
-        <a href="{{ url_for('ferramentas') }}" class="btn-ob-outline"><i class="fa fa-arrow-left"></i> Cancelar</a>
+        {% if can_route('ferramentas') %}<a href="{{ url_for('ferramentas') }}" class="btn-ob-outline"><i class="fa fa-arrow-left"></i> Cancelar</a>{% endif %}
         <button type="submit" class="btn-ob"><i class="fa fa-screwdriver-wrench"></i> Confirmar envio</button>
       </div>
     </form>

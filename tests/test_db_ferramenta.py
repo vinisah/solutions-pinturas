@@ -70,11 +70,11 @@ class TestInsertFerramenta:
             db.insert_ferramenta(conn, {"tipo": "XYZ_NAO_EXISTE", "status": "Disponível"})
         assert not isinstance(exc_info.value, CampoObrigatorioError)
 
-    def test_status_invalido_cai_para_disponivel(self, conn):
+    def test_status_invalido_recusado_sem_cadastrar(self, conn):
         cat = _seed_categoria(conn, "TestCatX")
-        db.insert_ferramenta(conn, {"tipo": cat, "status": "STATUS_BIZARRO"})
-        row = conn.execute("SELECT status FROM ferramentas WHERE tipo=?", (cat,)).fetchone()
-        assert row["status"] == "Disponível"
+        with pytest.raises(ValidationError):
+            db.insert_ferramenta(conn, {"tipo": cat, "status": "STATUS_BIZARRO"})
+        assert not conn.execute("SELECT 1 FROM ferramentas WHERE tipo=?", (cat,)).fetchone()
 
     def test_insert_valido_persiste(self, conn):
         cat = _seed_categoria(conn, "TestCatPersist")
@@ -98,42 +98,28 @@ class TestInsertFerramenta:
 
 # ── update_ferramenta ──────────────────────────────────────────────
 class TestUpdateFerramenta:
-    def test_disponivel_zera_responsavel(self, conn):
+    def test_edicao_nao_substitui_devolucao(self, conn):
         cat = _seed_categoria(conn, "TestCatUp")
         fid = _seed_funcionario(conn, "Carlos Teste")
-        # Cria ferramenta com responsável e status "Em Uso"
-        db.insert_ferramenta(conn, {
-            "tipo": cat, "status": "Em Uso",
-            "responsavel_id": str(fid), "local": "Obra X",
-        })
-        ferramenta_id = conn.execute(
-            "SELECT id FROM ferramentas WHERE tipo=?", (cat,)
-        ).fetchone()["id"]
+        ferramenta_id = db.insert_ferramenta(conn, {"tipo": cat})
+        db.insert_movimentacao(conn, {"ferramenta_id": ferramenta_id,
+            "responsavel_id": fid, "destino": "Obra X"})
+        with pytest.raises(ValidationError):
+            db.update_ferramenta(conn, ferramenta_id, {"status": "Disponível", "local": "Depósito"})
+        row = db.get_ferramenta(conn, ferramenta_id)
+        assert row['status'] == 'Em Uso'
+        assert row['responsavel_id'] == fid
+        assert row['local'] == 'Obra X'
 
-        # Atualiza para Disponível → deve zerar responsável
-        db.update_ferramenta(conn, ferramenta_id, {
-            "status": "Disponível", "local": "Depósito",
-            "responsavel_id": str(fid),  # deve ser ignorado
-            "marca": "Bosch",
-        })
-        row = conn.execute("SELECT * FROM ferramentas WHERE id=?", (ferramenta_id,)).fetchone()
-        assert row["status"] == "Disponível"
-        assert row["responsavel_id"]  is None
-        assert row["responsavel_nome"] == ""
-
-    def test_em_uso_preserva_responsavel(self, conn):
+    def test_edicao_de_dados_preserva_retirada(self, conn):
         cat = _seed_categoria(conn, "TestCatEmUso")
         fid = _seed_funcionario(conn, "Ana Teste")
-        db.insert_ferramenta(conn, {"tipo": cat, "status": "Disponível"})
-        ferramenta_id = conn.execute(
-            "SELECT id FROM ferramentas WHERE tipo=?", (cat,)
-        ).fetchone()["id"]
-
-        db.update_ferramenta(conn, ferramenta_id, {
-            "status": "Em Uso", "responsavel_id": str(fid),
-            "local": "Obra Y", "marca": "",
-        })
-        row = conn.execute("SELECT * FROM ferramentas WHERE id=?", (ferramenta_id,)).fetchone()
-        assert row["status"]         == "Em Uso"
-        assert row["responsavel_id"] == fid
-        assert row["local"]          == "Obra Y"
+        ferramenta_id = db.insert_ferramenta(conn, {"tipo": cat})
+        db.insert_movimentacao(conn, {"ferramenta_id": ferramenta_id,
+            "responsavel_id": fid, "destino": "Obra Y"})
+        db.update_ferramenta(conn, ferramenta_id, {"marca": "Bosch", "observacoes": "Revisar após devolução"})
+        row = db.get_ferramenta(conn, ferramenta_id)
+        assert row['status'] == 'Em Uso'
+        assert row['responsavel_id'] == fid
+        assert row['local'] == 'Obra Y'
+        assert row['marca'] == 'Bosch'

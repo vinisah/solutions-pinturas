@@ -24,7 +24,7 @@ EMPRESA = {
     "nome_fantasia": "Solutions Pinturas",
     "cnpj": "54.251.758/0001-21",
     "regime": "Simples Nacional",
-    "endereco": "Marechal Cândido Rondon — PR",
+    "endereco": "Marechal Cândido Rondon, PR",
     "telefone": "",
     "email": "",
 }

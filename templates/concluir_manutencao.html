@@ -24,33 +24,62 @@
 
     <form method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="operacao_token" value="{{ request.form.get('operacao_token') or operacao_token }}">
+      <input type="hidden" name="versao" value="{{ request.form.get('versao', versao) }}">
       <div class="mb-3">
-        <label class="form-label">Serviço realizado <span style="color:var(--red)">*</span></label>
-        <textarea name="descricao" class="form-control" rows="4" maxlength="1000" required
-                  placeholder="Ex.: troca de rolamento, limpeza e revisão elétrica"></textarea>
+        <label for="resultado" class="form-label">Resultado da manutenção *</label>
+        <select id="resultado" name="resultado" class="form-control" required>
+          <option value="">Selecione o resultado</option>
+          <option value="Reparada" {% if request.form.get('resultado') == 'Reparada' %}selected{% endif %}>Reparada — liberar para uso</option>
+          <option value="Para peças" {% if request.form.get('resultado') == 'Para peças' %}selected{% endif %}>Sem conserto — aproveitar peças</option>
+        </select>
+      </div>
+      <div class="mb-3">
+        <label for="descricao" class="form-label">Serviço realizado ou diagnóstico <span style="color:var(--red)">*</span></label>
+        <textarea id="descricao" name="descricao" class="form-control" rows="4" maxlength="1000" required
+                  placeholder="Descreva o reparo ou o motivo pelo qual a ferramenta não tem conserto">{{ request.form.get("descricao", "") }}</textarea>
       </div>
       <div class="grid-2 mb-3">
         <div>
-          <label class="form-label">Loja / oficina <span style="color:var(--red)">*</span></label>
-          <input type="text" name="responsavel" class="form-control" maxlength="200" required
-                 placeholder="Nome de quem realizou o reparo">
+          <label for="responsavel" class="form-label">Loja / oficina <span style="color:var(--red)">*</span></label>
+          <input type="text" id="responsavel" name="responsavel" class="form-control" maxlength="200" required
+                 placeholder="Nome de quem avaliou ou realizou o reparo" value="{{ request.form.get('responsavel', '') }}">
         </div>
         <div>
-          <label class="form-label">Custo final (R$) <span style="color:var(--red)">*</span></label>
-          <input type="number" name="custo" class="form-control" step="0.01" min="0" required
-                 placeholder="0,00">
+          <label for="custo" class="form-label">Custo final (R$) <span style="color:var(--red)">*</span></label>
+          <input type="text" id="custo" name="custo" class="form-control" inputmode="decimal" required
+                 placeholder="0,00" value="{{ request.form.get('custo', '') }}">
         </div>
       </div>
-      <div class="mb-4">
-        <label class="form-label">Observações</label>
-        <textarea name="observacoes" class="form-control" rows="2" maxlength="1000"
-                  placeholder="Garantia, peças trocadas ou recomendações futuras"></textarea>
+      <div class="mb-3" id="destino-pecas">
+        <p class="parts-notice">Ao selecionar Sem conserto, informe onde a ferramenta ficará guardada. Ela será bloqueada para uso e novas retiradas.</p>
+        <label for="local_armazenamento" class="form-label">Local de armazenamento (obrigatório para peças)</label>
+        <input id="local_armazenamento" name="local_armazenamento" class="form-control mb-3" maxlength="200" value="{{ request.form.get('local_armazenamento','') }}" placeholder="Ex.: Depósito — prateleira de peças">
+        <label class="parts-confirm"><input type="checkbox" name="confirmado" value="1" {% if request.form.get('confirmado') == '1' %}checked{% endif %}> Conferi a ferramenta sem conserto e o local de armazenamento.</label>
       </div>
-      <div class="d-flex gap-2">
-        <a href="{{ url_for('manutencoes') }}" class="btn-ob-outline"><i class="fa fa-arrow-left"></i> Cancelar</a>
-        <button type="submit" class="btn-ob"><i class="fa fa-check"></i> Concluir e liberar máquina</button>
+      <div class="mb-4">
+        <label for="observacoes" class="form-label">Observações</label>
+        <textarea id="observacoes" name="observacoes" class="form-control" rows="2" maxlength="1000"
+                  placeholder="Garantia, peças trocadas ou recomendações futuras">{{ request.form.get("observacoes", "") }}</textarea>
+      </div>
+      <div class="d-flex gap-2 flex-wrap">
+        {% if can_route('manutencoes') %}<a href="{{ url_for('manutencoes') }}" class="btn-ob-outline"><i class="fa fa-arrow-left"></i> Cancelar</a>{% endif %}
+        <button type="submit" class="btn-ob"><i class="fa fa-check" aria-hidden="true"></i> Registrar conclusão</button>
       </div>
     </form>
   </div>
 </div>
+{% endblock %}
+{% block extra_js %}
+<script nonce="{{ csp_nonce }}">
+(function(){
+  var resultado=document.getElementById('resultado'), destino=document.getElementById('destino-pecas');
+  function atualizar(){
+    var pecas=resultado.value==='Para peças';
+    destino.hidden=!pecas;
+    destino.querySelectorAll('input').forEach(function(input){input.required=pecas;input.disabled=!pecas;});
+  }
+  resultado.addEventListener('change',atualizar); atualizar();
+})();
+</script>
 {% endblock %}

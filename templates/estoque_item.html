@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% block title %}{{ item.produto }} · Estoque{% endblock %}
+{% block topbar_title %}Ficha do produto{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static',filename='css/estoque-cadastro.css') }}?v={{ asset_v }}">{% endblock %}
+{% block content %}
+<section class="stock-catalog">
+  <a class="stock-back" href="{{ url_for(voltar_endpoint) }}">← Voltar ao estoque</a>
+  <div class="stock-panel stock-detail">
+    <div class="stock-photo-preview">{% if item.foto_arquivo %}<img src="{{ url_for('estoque_foto',id_=item.id) }}" alt="Foto de {{ item.produto }}">{% else %}<div><i class="fa fa-image" aria-hidden="true"></i><span>Foto ainda não cadastrada</span></div>{% endif %}</div>
+    <div><p class="stock-kicker">{{ item.categoria or 'Material de estoque' }}{% if item.codigo_interno %} · {{ item.codigo_interno }}{% endif %}</p><h1>{{ item.produto }}</h1>
+      <div class="stock-detail-meta">{% if item.marca %}<span>{{ item.marca }}</span>{% endif %}{% if item.modelo %}<span>{{ item.modelo }}</span>{% endif %}</div>
+      <div class="stock-detail-balance"><div><strong>{{ item.quantidade|numero_br }} <small>{{ item.unidade }}</small></strong><small>Disponível no estoque</small></div><div><strong>{{ item.estoque_min|numero_br }}</strong><small>Estoque mínimo</small></div>{% if item.quantidade|float <= item.estoque_min|float %}<span class="bs bs-critico">Crítico · repor</span>{% else %}<span class="bs bs-ok">Estoque adequado</span>{% endif %}</div>
+      {% if item.localizacao %}<p class="stock-muted">Localização: <strong>{{ item.localizacao }}</strong></p>{% endif %}
+      <div class="stock-detail-actions">{% if can('estoque.operar') %}<a class="btn-ob" href="{{ url_for('estoque_entrada',id_=item.id) }}">Registrar entrada</a><a class="btn-ob-outline" href="{{ url_for('estoque_saida',id_=item.id) }}">Registrar saída</a>{% endif %}{% if can('estoque.gerenciar') %}<a class="btn-ob-outline" href="{{ url_for('editar_estoque',id_=item.id) }}">Editar cadastro e foto</a>{% endif %}</div>
+    </div>
+  </div>
+  <div class="stock-detail-sections">
+    <section class="stock-panel"><h2>Informações do produto</h2><dl class="stock-data">
+      {% for label,field in [('Marca','marca'),('Modelo / referência','modelo'),('Código interno','codigo_interno'),('Código de barras','codigo_barras'),('Fornecedor','fornecedor'),('Localização','localizacao')] %}<div><dt>{{ label }}</dt><dd>{{ item[field] or 'Não informado' }}</dd></div>{% endfor %}
+      {% if can('estoque.financeiro') %}<div><dt>Preço por {{ item.unidade }}</dt><dd>{{ item.preco_unit|brl if item.preco_unit is not none else 'A conferir' }}</dd></div>{% endif %}
+      {% if item.especificacoes %}<div class="stock-wide"><dt>Especificações</dt><dd>{{ item.especificacoes }}</dd></div>{% endif %}
+      {% if item.observacoes %}<div class="stock-wide"><dt>Observações</dt><dd>{{ item.observacoes }}</dd></div>{% endif %}
+    </dl></section>
+    <section class="stock-panel"><div class="stock-details-heading"><h2>Últimos registros</h2><a href="{{ url_for('estoque_historico',id_=item.id) }}">Ver histórico completo →</a></div>{% for m in historico %}<div class="stock-history"><strong>{{ m.tipo }} · {{ m.quantidade|numero_br }} {{ m.unidade_snapshot or item.unidade }}</strong><small>{{ m.timestamp|data_hora_br }} · {{ m.usuario or 'Responsável não informado' }}</small><p>{{ m.referencia or m.origem or '' }}</p></div>{% else %}<p class="stock-muted">Nenhum registro disponível.</p>{% endfor %}</section>
+  </div>
+</section>
+{% endblock %}

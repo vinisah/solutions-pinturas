@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% block title %}{{ item.produto }} · EPI{% endblock %}
+{% block topbar_title %}Detalhes do EPI{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static',filename='css/epi.css') }}?v={{ asset_v }}">{% endblock %}
+{% block content %}<section class="epi-page">
+<a class="epi-back" href="{{ url_for('estoque_epis') }}">← Voltar aos EPIs</a>
+<div class="epi-detail">
+  <div class="epi-picture">{% if foto_id %}<img src="{{ url_for('epi_arquivo',id_=foto_id) }}" alt="Foto de {{ item.produto }}">{% else %}<div class="epi-no-photo"><i class="fa fa-image" aria-hidden="true"></i><span>Foto ainda não cadastrada</span></div>{% endif %}
+  {% if can('estoque.gerenciar') %}<details class="epi-photo-edit"><summary>{{ 'Substituir foto' if foto_id else 'Adicionar foto' }}</summary><form method="post" enctype="multipart/form-data" action="{{ url_for('epi_foto_upload',id_=item.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="operacao_token" value="{{ foto_token }}"><input type="hidden" name="versao" value="{{ item.versao }}"><label class="form-label" for="epi-photo">Foto do equipamento</label><input class="form-control" type="file" id="epi-photo" name="foto" accept="image/jpeg,image/png,image/webp" required><p class="epi-muted">JPG, PNG ou WebP, até 10 MB. A foto será ajustada para carregar mais rápido.</p><button class="btn-ob">Salvar foto</button></form></details>{% endif %}</div>
+  <div><p class="epi-muted">{{ item.epi_grupo or 'Sem categoria' }}</p><h1>{{ item.produto }}</h1><p>CA <strong>{{ item.ca or 'não informado' }}</strong>{% if item.tamanho %} · Tamanho <strong>{{ item.tamanho }}</strong>{% endif %}</p>
+    <div class="epi-balance"><strong>{{ item.quantidade|numero_br }} {{ item.unidade }}</strong><span>disponíveis no estoque</span><small>Mínimo: {{ item.estoque_min|numero_br }} {{ item.unidade }}</small></div>
+    {% if item.quantidade|float <= item.estoque_min|float %}<p class="epi-warning">Estoque crítico · reposição necessária.</p>{% endif %}
+    {% if item.fornecedor %}<p class="epi-muted">Fornecedor: {{ item.fornecedor }}</p>{% endif %}{% if item.observacoes %}<p class="epi-observation">{{ item.observacoes }}</p>{% endif %}
+    {% if can('estoque.financeiro') %}<p class="epi-muted">Preço unitário: {{ item.preco_unit|brl if item.preco_unit is not none else 'A conferir' }}</p>{% endif %}
+    <div class="epi-actions">{% if can('estoque.operar') %}<a class="btn-ob" href="{{ url_for('epi_nova_entrega',item=item.id) }}">Entregar EPI</a><a class="btn-ob-outline" href="{{ url_for('estoque_entrada',id_=item.id) }}">Registrar entrada</a>{% endif %}</div>
+    {% if can('estoque.gerenciar') or can('estoque.ajustar') %}<details class="epi-more"><summary>Gerenciar item</summary><div class="epi-actions">{% if can('estoque.gerenciar') %}<a href="{{ url_for('editar_estoque',id_=item.id) }}">Editar cadastro</a>{% endif %}{% if can('estoque.ajustar') %}<a href="{{ url_for('estoque_ajuste',id_=item.id) }}">Ajustar saldo com justificativa</a>{% endif %}{% if can('estoque.excluir') %}{% import 'macros/_ui.html' as ui %}{{ ui.delete_btn(url_for('excluir_estoque',id_=item.id),item.produto,'Excluir item?') }}{% endif %}</div></details>{% endif %}
+  </div>
+</div>
+<div class="epi-heading"><h2>Últimos registros</h2><a href="{{ url_for('estoque_historico',id_=item.id) }}">Histórico do estoque →</a></div>
+{% for m in historico %}<div class="epi-history-row"><strong>{{ m.tipo }} · {{ m.quantidade|numero_br }} {{ m.unidade_snapshot or item.unidade }}</strong><span>{{ m.timestamp|data_hora_br or 'Data a conferir' }} · {{ m.usuario or 'Responsável não informado' }}</span><p>{{ m.referencia or m.origem or '' }}</p></div>{% else %}<p class="epi-muted">Nenhum registro disponível.</p>{% endfor %}
+</section>{% endblock %}

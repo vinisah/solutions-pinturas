@@ -1,0 +1,56 @@
+{% extends 'base.html' %}
+{% block title %}Histórico de movimentações{% endblock %}
+{% block topbar_title %}Histórico de movimentações{% endblock %}
+{% block extra_head %}
+<style>
+  .historico-orientacao { color:var(--gray-900); line-height:1.6; }
+  .historico-eventos td { overflow-wrap:anywhere; }
+  @media (max-width:760px) {
+    .historico-eventos, .historico-eventos tbody { display:block; width:100%; }
+    .historico-eventos thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+    .historico-eventos tr { display:grid; grid-template-columns:1fr 1fr; padding:12px; gap:12px; border-bottom:1px solid var(--gray-200); }
+    .historico-eventos td { display:block; padding:0; border:0; min-width:0; }
+    .historico-eventos td:last-child { grid-column:1 / -1; }
+    .historico-eventos td[data-rotulo]::before { content:attr(data-rotulo); display:block; font-weight:700; font-size:12px; margin-bottom:4px; }
+  }
+</style>
+{% endblock %}
+{% block content %}
+<div class="ph"><div class="ph-body">
+  <h1>Histórico de movimentações</h1>
+  <p>Retiradas, devoluções, inclusões e correções registradas pelo sistema.</p>
+</div></div>
+<div class="d-flex gap-2 flex-wrap mb-3">
+  {% if can_route('movimentacoes') %}<a href="{{ url_for('movimentacoes') }}" class="btn-ob-outline">Voltar às movimentações</a>{% endif %}
+  {% if lote_id %}{% if can_route('historico_movimentacoes') %}<a href="{{ url_for('historico_movimentacoes') }}" class="btn-ob-outline">Consultar todos os lotes</a>{% endif %}{% endif %}
+  {% if antes %}{% if can_route('historico_movimentacoes') %}<a href="{{ url_for('historico_movimentacoes', lote=lote_id) }}" class="btn-ob-outline">Eventos mais recentes</a>{% endif %}{% endif %}
+</div>
+<p class="historico-orientacao">{% if lote_id %}Mostrando os eventos deste lote. {% endif %}Registros anteriores à implantação do histórico podem não ter autor, horário ou justificativa. Nenhum desses dados é estimado.</p>
+<div class="tcard" style="overflow-x:auto">
+  <table class="tbl historico-eventos">
+    <thead><tr><th scope="col">Quando / quem</th><th scope="col">Ferramenta</th><th scope="col">Operação</th><th scope="col">Destino / responsável</th><th scope="col">Justificativa</th></tr></thead>
+    <tbody>
+      {% for e in eventos %}
+      <tr>
+        <td data-rotulo="Quando / quem">{{ e.criado_em|data_hora_br }}<br>{{ e.usuario or 'Autor não registrado' }}</td>
+        <td data-rotulo="Ferramenta">{{ e.depois.ferramenta_desc or e.antes.ferramenta_desc or 'Ferramenta não identificada' }}
+          {% if e.lote_id and not lote_id %}<br>{% if can_route('historico_movimentacoes') %}<a href="{{ url_for('historico_movimentacoes', lote=e.lote_id) }}">Consultar este lote</a>{% endif %}{% endif %}
+        </td>
+        <td data-rotulo="Operação"><strong>{{ e.acao }}</strong><br>
+          {% if e.acao in ['Pendência registrada', 'Pendência removida'] %}
+          {{ 'Com pendência' if e.antes.nao_devolvida else 'Sem pendência' }} → {{ 'Com pendência' if e.depois.nao_devolvida else 'Sem pendência' }}
+          {% else %}{{ e.antes.status or ('Situação não informada' if e.acao == 'Regularização' else 'Sem registro anterior') }} → {{ e.depois.status or 'Não informado' }}{% endif %}
+          {% if e.acao == 'Regularização' %}
+          {% if e.depois.status == 'Concluída' %}<br>Devolução: {{ e.depois.devolvido_em|data_br if e.depois.devolvido_em else 'data desconhecida, informada na conferência' }}<br>Recebido por: {{ e.depois.devolvido_por or 'Não informado' }}{% endif %}
+          {% if e.depois.conferencia %}<br>{% if e.depois.conferencia.ferramenta_atualizada %}Ferramenta: {{ e.depois.conferencia.ferramenta_depois.status }} em {{ e.depois.conferencia.ferramenta_depois.local }}.{% elif e.depois.conferencia.ferramenta_antes %}Situação atual da ferramenta preservada.{% else %}Ferramenta sem cadastro atual.{% endif %}{% endif %}
+          {% endif %}
+        </td>
+        <td data-rotulo="Destino / responsável">{{ e.depois.destino or e.antes.destino or 'Não informado' }}<br>{{ e.depois.responsavel_nome or e.antes.responsavel_nome or 'Não informado' }}</td>
+        <td data-rotulo="Justificativa">{{ e.justificativa or (e.depois.motivo if e.acao == 'Retirada' else '') or 'Não registrada' }}</td>
+      </tr>
+      {% else %}<tr><td colspan="5">Nenhum evento registrado{% if lote_id %} para este lote{% endif %}.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if tem_mais %}{% if can_route('historico_movimentacoes') %}<a class="btn-ob-outline mt-3" href="{{ url_for('historico_movimentacoes', lote=lote_id, antes=eventos[-1].id) }}">Consultar eventos anteriores</a>{% endif %}{% endif %}
+{% endblock %}

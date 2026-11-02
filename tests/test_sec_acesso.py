@@ -1,5 +1,6 @@
 """Regressão de segurança — acesso/sessão (pentest SEC-05/06)."""
 import database as db
+from tests.forms import post_form
 
 
 class TestSEC05_PedidosPermissao:
@@ -35,8 +36,9 @@ class TestSEC06_SessaoSegueEstadoAtual:
         conn = db.get_conn()
         aid = conn.execute("SELECT id FROM usuarios WHERE username='admin'").fetchone()[0]
         conn.close()
-        client.post(f"/setup/usuarios/editar/{aid}", data={
+        resposta = post_form(client, f"/setup/usuarios/editar/{aid}", data={
             "csrf_token": csrf_token, "nome": "Administrador", "role": "admin", "ativo": "1"})
+        assert resposta.status_code == 302
         # após salvar o PRÓPRIO usuário, segue logado (rota admin → 200, não 302/login)
         r = client.get("/setup")
         assert r.status_code == 200

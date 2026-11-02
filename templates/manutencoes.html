@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "macros/_ui.html" as ui %}
+{% import "macros/_records.html" as records %}
 {% block title %}Manutenções{% endblock %}
 {% block topbar_title %}Manutenção de Ferramentas{% endblock %}
 {% block content %}
@@ -8,7 +9,7 @@
     <h1><i class="fa fa-screwdriver-wrench me-2"></i>Manutenções</h1>
     <p>Acompanhe máquinas enviadas, custos, tempo parado e reincidências.</p>
   </div>
-  <a href="{{ url_for('ferramentas') }}" class="btn-ob"><i class="fa fa-plus"></i> Enviar máquina</a>
+  {% if can('manutencoes.operar') %}<a href="{{ url_for('ferramentas') }}" class="btn-ob"><i class="fa fa-plus"></i> Enviar máquina</a>{% endif %}
 </div>
 
 {% set atrasadas = abertas | selectattr('atrasada','equalto',true) | list %}
@@ -29,64 +30,56 @@
     <div class="kpi-num">{{ concluidas|length }}</div>
     <span class="kpi-delta-text">no histórico exibido</span>
   </div>
+  {% if can('manutencoes.financeiro') %}
   <div class="kpi-card blue">
     <div class="kpi-top"><div class="kpi-label-top">Custo registrado</div><div class="kpi-icon-box"><i class="fa fa-money-bill-wave"></i></div></div>
     <div style="font-size:1.45rem;font-weight:750;color:var(--gray-900)">{{ concluidas|sum(attribute='custo')|brl }}</div>
     <span class="kpi-delta-text">no histórico exibido</span>
   </div>
+{% endif %}
 </div>
 
-<div class="tcard mb-4">
-  <div class="tcard-header">
-    <div><div class="tcard-title">Em manutenção</div><div class="tcard-sub">O tempo é contado automaticamente desde o envio</div></div>
-  </div>
-  <div class="table-responsive">
-    <table class="table mb-0">
-      <thead><tr><th>Ferramenta</th><th>Enviada em</th><th>Tempo parado</th><th>Ocorrência</th><th>Status</th><th>Ação</th></tr></thead>
-      <tbody>
-        {% for m in abertas %}
-        <tr>
-          <td><strong>{{ m.ferramenta_label }}</strong></td>
-          <td style="font-size:.84rem;color:var(--gray-500)">{{ m.data_entrada|data_br or '—' }}</td>
-          <td><strong style="color:{{ 'var(--red)' if m.atrasada else 'var(--gray-900)' }}">{{ m.dias_em_manutencao if m.dias_em_manutencao is not none else '—' }}{% if m.dias_em_manutencao is not none %} dia(s){% endif %}</strong></td>
-          <td><span class="bs bs-atencao">{{ m.vezes_manutencao }}ª vez</span></td>
-          <td>
-            {% if m.atrasada %}<span class="bs bs-manutencao"><i class="fa fa-triangle-exclamation me-1"></i>Acima de 15 dias</span>
-            {% else %}<span class="bs bs-manutencao">Em Manutenção</span>{% endif %}
-          </td>
-          <td><a href="{{ url_for('concluir_manutencao', id_=m.id) }}" class="btn btn-ob btn-ob-sm btn-green"><i class="fa fa-check me-1"></i>Concluir</a></td>
-        </tr>
-        {% else %}
-        {{ ui.empty_row(6, 'fa-circle-check', 'Nenhuma máquina está em manutenção.') }}
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+<section data-record-browser>
+{{ records.search('buscar-manutencao', 'Buscar ferramenta, oficina ou diagnóstico nesta lista') }}
+<div class="ui-section-heading"><div><h2>Em manutenção</h2><p>Acompanhe o envio e abra a ferramenta para concluir o atendimento.</p></div></div>
+<div class="ui-record-list">
+{% for m in abertas %}
+  <details class="ui-record" data-record>
+    <summary class="ui-record-summary">
+      <span class="ui-record-icon"><i class="fa fa-wrench" aria-hidden="true"></i></span>
+      <span class="ui-record-title"><strong>{{ m.ferramenta_label }}</strong><small>Enviada em {{ m.data_entrada|data_br or 'Não informado' }} · {{ m.vezes_manutencao }}ª manutenção</small></span>
+      <span class="bs {{ 'bs-manutencao' if m.atrasada else 'bs-atencao' }}">{{ m.dias_em_manutencao if m.dias_em_manutencao is not none else 'Não informado' }}{% if m.dias_em_manutencao is not none %} dia(s){% endif %}{% if m.atrasada %} · Acima de 15 dias{% endif %}</span>
+      {{ records.expand_label() }}
+    </summary>
+    <div class="ui-record-body">
+      <dl class="ui-facts">{{ records.field('Loja / oficina', m.responsavel) }}{{ records.field('Serviço ou diagnóstico', m.descricao) }}{{ records.field('Situação', 'Em Manutenção') }}</dl>
+      {% if can_route('concluir_manutencao') %}<div class="ui-actions"><a href="{{ url_for('concluir_manutencao', id_=m.id) }}" class="btn-green maintenance-complete-action"><i class="fa fa-check me-1" aria-hidden="true"></i>Concluir manutenção</a></div>{% endif %}
+    </div>
+  </details>
+{% else %}<div class="tcard empty-state"><p>Nenhuma máquina está em manutenção.</p></div>{% endfor %}
 </div>
-
-<div class="tcard">
-  <div class="tcard-header">
-    <div><div class="tcard-title">Histórico concluído</div><div class="tcard-sub">Custos e serviços efetivamente realizados · últimos {{ limite_historico }} registros</div></div>
-  </div>
-  <div class="table-responsive">
-    <table class="table mb-0">
-      <thead><tr><th>Ferramenta</th><th>Serviço feito</th><th>Loja / oficina</th><th>Custo</th><th>Período</th><th>Tempo</th><th>Vezes na manutenção</th></tr></thead>
-      <tbody>
-        {% for m in concluidas %}
-        <tr>
-          <td><strong>{{ m.ferramenta_label }}</strong></td>
-          <td style="font-size:.84rem;max-width:260px">{{ m.descricao or '—' }}</td>
-          <td style="font-size:.84rem">{{ m.responsavel or '—' }}</td>
-          <td style="font-weight:700;white-space:nowrap">{{ m.custo|brl }}</td>
-          <td style="font-size:.8rem;color:var(--gray-500);white-space:nowrap">{{ m.data_entrada|data_br or '—' }} → {{ m.data_retorno_real|data_br or '—' }}</td>
-          <td style="white-space:nowrap">{{ m.dias_em_manutencao if m.dias_em_manutencao is not none else '—' }}{% if m.dias_em_manutencao is not none %} dia(s){% endif %}</td>
-          <td><span class="bs bs-concluida">{{ m.vezes_manutencao }} vez(es)</span></td>
-        </tr>
-        {% else %}
-        {{ ui.empty_row(7, 'fa-clock-rotate-left', 'Nenhuma manutenção concluída ainda.') }}
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
+<div class="ui-section-heading"><div><h2>Histórico concluído</h2><p>Resultados e diagnósticos · últimos {{ limite_historico }} registros</p></div></div>
+<div class="ui-record-list">
+{% for m in concluidas %}
+  <details class="ui-record" data-record>
+    <summary class="ui-record-summary">
+      <span class="ui-record-icon"><i class="fa fa-clock-rotate-left" aria-hidden="true"></i></span>
+      <span class="ui-record-title"><strong>{{ m.ferramenta_label }}</strong><small>{{ m.responsavel or 'Oficina não informada' }} · {{ m.data_entrada|data_br or 'Não informado' }} → {{ m.data_retorno_real|data_br or 'Não informado' }}</small></span>
+      {% if m.resultado == 'Para peças' %}<span class="bs bs-pecas">Sem conserto — para peças</span>{% elif m.resultado == 'Reparada' %}<span class="bs bs-concluida">Reparada</span>{% else %}<span class="bs bs-inativo">Resultado não registrado</span>{% endif %}
+      {{ records.expand_label() }}
+    </summary>
+    <div class="ui-record-body">
+      <dl class="ui-facts">
+        {{ records.field('Serviço ou diagnóstico', m.descricao) }}
+        {{ records.field('Loja / oficina', m.responsavel) }}
+        {{ records.field('Dias em manutenção', m.dias_em_manutencao) }}
+        {{ records.field('Vezes na manutenção', m.vezes_manutencao) }}
+        {% if can('manutencoes.financeiro') %}{{ records.field('Custo', m.custo|brl) }}{% endif %}
+      </dl>
+      {% if m.resultado == 'Para peças' and m.ferramenta_id and can_route('detalhes_pecas') %}<div class="ui-actions"><a href="{{ url_for('detalhes_pecas', id_=m.ferramenta_id) }}" class="btn-ob-outline">Ver destinação</a></div>{% endif %}
+    </div>
+  </details>
+{% else %}<div class="tcard empty-state"><p>Nenhuma manutenção concluída ainda.</p></div>{% endfor %}
+</div><p class="ui-search-empty" hidden>Nenhuma manutenção corresponde à busca nesta lista.</p>
+</section>
 {% endblock %}

@@ -1,4 +1,5 @@
 """Testes de permissão: delete admin-only, visualização read-only, preços, own-profile."""
+from tests.forms import post_form
 import database as db
 
 
@@ -57,7 +58,7 @@ class TestDeleteAdminOnly:
     def test_user_nao_exclui_estoque(self, client_user):
         tc, csrf, fid = client_user
         eid = _seed_estoque_db("NaoExcluir", 5)
-        r = tc.post(f"/estoque/excluir/{eid}", data={"csrf_token": csrf})
+        r = post_form(tc, f"/estoque/excluir/{eid}", data={"csrf_token": csrf})
         assert r.status_code == 302  # admin_required → redirect
         conn = db.get_conn()
         row = conn.execute("SELECT 1 FROM estoque WHERE id=?", (eid,)).fetchone()
@@ -80,7 +81,7 @@ class TestDeleteAdminOnly:
 
     def test_admin_exclui_estoque(self, client, csrf_token):
         eid = _seed_estoque_db("AdminExclui", 5)
-        r = client.post(f"/estoque/excluir/{eid}", data={"csrf_token": csrf_token})
+        r = post_form(client, f"/estoque/excluir/{eid}", data={"csrf_token": csrf_token})
         assert r.status_code == 302
         conn = db.get_conn()
         row = conn.execute("SELECT 1 FROM estoque WHERE id=?", (eid,)).fetchone()
@@ -100,7 +101,7 @@ class TestMovimentacaoOwnProfile:
         fer = conn.execute("SELECT id FROM ferramentas WHERE tipo=? ORDER BY id DESC LIMIT 1", (cat,)).fetchone()[0]
         conn.close()
         # tenta forjar responsavel_id de outro — rota deve sobrescrever c/ próprio
-        r = tc.post("/movimentacoes/nova", data={
+        r = post_form(tc, "/movimentacoes/nova", data={
             "csrf_token": csrf, "ferramenta_id": str(fer),
             "origem": "Depósito", "destino": "Obra X", "data": "2026-05-01",
             "responsavel_id": "999999",

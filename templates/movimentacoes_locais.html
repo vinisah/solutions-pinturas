@@ -1,0 +1,52 @@
+<div class="ui-section-heading">
+  <div><h2>Ferramentas por local</h2><p>{{ consulta_locais.total }} ferramenta(s) em {{ consulta_locais.locais|length }} local(is){% if filtro %} encontrados{% endif %}</p></div>
+  <span class="ui-hint">Abra um local para consultar as ferramentas</span>
+</div>
+{% if consulta_locais.duplicadas or consulta_locais.inconsistentes %}
+<div class="alert alert-warning" role="status">Há registros que precisam de conferência.
+  Cada ferramenta é contada uma única vez; registros incompatíveis com o estado atual ficam fora da contagem.
+  <a href="{{ url_for('movimentacoes', visao='retiradas') }}">Conferir retiradas</a>.
+</div>
+{% endif %}
+<div class="ui-record-list mov-locations">
+{% for local in consulta_locais.locais %}
+{% set local_index = loop.index %}
+  <details class="ui-record mov-location" {% if filtro %}open{% endif %}>
+    <summary class="ui-record-summary">
+      <span class="ui-record-icon"><i class="fa fa-location-dot" aria-hidden="true"></i></span>
+      <span class="ui-record-title"><strong>{{ local.nome }}</strong><small>{{ local.grupos|length }} categoria(s) · {{ local.responsaveis|join(', ') }}</small></span>
+      <span class="ui-count"><strong>{{ local.total }}</strong> ferramenta(s)</span>
+      <span class="ui-expand"><span class="ui-closed-label">Ver ferramentas</span><span class="ui-open-label">Recolher</span><i class="fa fa-chevron-down" aria-hidden="true"></i></span>
+    </summary>
+    <div class="ui-record-body">
+      {% if local.conflitante %}<p class="alert alert-warning">Estas ferramentas têm retiradas ativas em locais diferentes. Confira os registros antes de movimentá-las.</p>{% endif %}
+      {% for grupo in local.grupos %}
+      <section class="mov-location-category" aria-labelledby="local-{{ local_index }}-categoria-{{ loop.index }}">
+        <h3 id="local-{{ local_index }}-categoria-{{ loop.index }}">{{ grupo.nome }} <span class="ui-count">{{ grupo.itens|length }}</span></h3>
+        <ul class="mov-location-tools">
+        {% for item in grupo.itens %}
+          <li class="mov-location-tool {{ 'mov-tool-match' if item.encontrado }}">
+            <div class="mov-location-tool-name"><i class="fa fa-screwdriver-wrench" aria-hidden="true"></i><strong>{{ item.nome }}</strong>{% if item.pendente %}<span class="bs bs-atencao">Devolução pendente</span>{% endif %}</div>
+            {% for retirada in item.retiradas %}
+            <div class="mov-location-custody">
+              <span>{{ retirada.responsavel_nome or 'Responsável não informado' }} <small>· desde {{ retirada.data|data_br }}</small>{% if local.conflitante %}<small> · {{ retirada.destino or 'Destino não informado' }}</small>{% endif %}</span>
+              <details class="ui-inline-details">
+                <summary>Retirada #{{ retirada.id }}</summary>
+                <div class="ui-actions">
+                  {% if can_route('historico_movimentacoes') %}<a class="btn-ob-outline btn-ob-sm" href="{{ url_for('historico_movimentacoes', lote=retirada.lote_id) }}">Histórico</a>{% endif %}
+                  {% if pode_operar('movimentacoes', retirada.responsavel_id) and can_route('devolver_lote') %}<a class="btn-ob-outline btn-ob-sm" href="{{ url_for('devolver_lote', lote_id=retirada.lote_id) }}">Registrar devolução</a>{% endif %}
+                </div>
+              </details>
+            </div>
+            {% endfor %}
+          </li>
+        {% endfor %}
+        </ul>
+      </section>
+      {% endfor %}
+    </div>
+  </details>
+{% else %}
+  <div class="tcard empty-state"><i class="fa fa-location-dot" aria-hidden="true"></i><p>{% if filtro %}Nenhum local com ferramentas ativas encontrado para “{{ filtro }}”.{% else %}Nenhuma ferramenta com retirada ativa em campo.{% endif %}</p></div>
+{% endfor %}
+</div>

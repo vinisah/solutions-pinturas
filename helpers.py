@@ -9,7 +9,11 @@ from flask import (request, redirect, url_for, flash, session, make_response,
                    render_template, g)
 
 import database as db
+import auth
 from constants import MAX_STR_LEN
+from brasil import numero_seguro, moeda_br, data_br, hoje_br
+from formularios import validar_operacao
+from exceptions import ValidationError
 
 
 # ── Conexões ───────────────────────────────────────────────────────
@@ -35,11 +39,7 @@ def _ip():
 def _safe_float(value, default=0.0):
     """Converte para float sem levantar ValueError. SEC-19: rejeita não-finito
     (inf/nan, ex.: entrada 'inf' ou '1e999') devolvendo o default."""
-    try:
-        f = float(value or default)
-    except (ValueError, TypeError):
-        return default
-    return f if math.isfinite(f) else default
+    return numero_seguro(value, default)
 
 
 def _safe_int(value, default=0):
@@ -94,10 +94,16 @@ def _csv_safe(value):
 def _csv_response(filename, headers, rows):
     """Constrói Flask Response com CSV anexado (células neutralizadas — SEC-13)."""
     out = io.StringIO()
-    w = csv.writer(out)
+    w = csv.writer(out, delimiter=';')
     w.writerow([_csv_safe(h) for h in headers])
-    w.writerows([[_csv_safe(c) for c in row] for row in rows])
-    resp = make_response(out.getvalue())
+    # Valores numéricos reais usam vírgula decimal, sem separador de milhar.
+    # Textos passam pela neutralização antes de abrir em planilhas.
+    def cell(value):
+        if isinstance(value, float):
+            return str(value).replace('.', ',') if math.isfinite(value) else ''
+        return _csv_safe(value)
+    w.writerows([[cell(c) for c in row] for row in rows])
+    resp = make_response(out.getvalue().encode('utf-8-sig'))
     resp.headers["Content-Type"]        = "text/csv; charset=utf-8-sig"
     resp.headers["Content-Disposition"] = f"attachment; filename={filename}"
     return resp
@@ -116,31 +122,19 @@ def _pdf_response(filename, pdf_bytes, inline=False):
 
 def _brl(v):
     """Formata número como moeda BR: 1234.5 -> 'R$ 1.234,50'."""
-    try:
-        n = float(v or 0)
-    except (ValueError, TypeError):
-        n = 0.0
-    return "R$ " + f"{n:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return moeda_br(v)
 
 
 def _hoje():
     """Data de hoje em dd/mm/aaaa (cabeçalho dos PDFs)."""
-    import datetime
-    return datetime.date.today().strftime("%d/%m/%Y")
+    return hoje_br().strftime("%d/%m/%Y")
 
 
 def _data_br(valor):
     """Converte data ISO (YYYY-MM-DD, com ou sem hora) para dd/mm/aaaa.
     Devolve o valor original se vazio ou não reconhecido — não quebra datas
     já no formato BR nem strings inesperadas."""
-    if not valor:
-        return valor
-    import datetime
-    s = str(valor).strip()
-    try:
-        return datetime.date.fromisoformat(s[:10]).strftime("%d/%m/%Y")
-    except (ValueError, TypeError):
-        return valor
+    return data_br(valor)
 
 
 # ── Audit log ──────────────────────────────────────────────────────
@@ -178,8 +172,10 @@ def _delete_handler(get_fn, delete_fn, id_, label_field, audit_kind,
 def _exportar_handler(get_fn, headers, row_fn, filename):
     """Handler genérico para rotas de exportação CSV."""
     conn  = _conn()
-    items = get_fn(conn)
-    conn.close()
+    try:
+        items = get_fn(conn)
+    finally:
+        conn.close()
     rows = [row_fn(item) for item in items]
     return _csv_response(filename, headers, rows)
 
@@ -236,6 +232,12 @@ def _estoque_movimento_handler(id_, tipo):
             obra_id = request.form.get("obra_id") or None
             if not db._obra_id_valida(conn, obra_id):
                 erro = "Selecione a obra (centro de custo) desta saída."
+        chave = None
+        if not erro:
+            try:
+                chave = validar_operacao()
+            except ValidationError as error:
+                erro = str(error)
         if erro:
             flash(erro, "error")
         else:
@@ -250,17 +252,19 @@ def _estoque_movimento_handler(id_, tipo):
                     destino = f"Obra: {obra_nome}"
                 ok, msg = db.registrar_saida_estoque(
                     conn, id_, qtd, destino, request.form.get("referencia", ""),
-                    usuario, obra_id=obra_id, funcionario_id=funcionario_id)
+                    usuario, obra_id=obra_id, funcionario_id=funcionario_id, chave=chave)
             else:
                 ok, msg = db.registrar_entrada_estoque(
                     conn, id_, qtd, request.form.get(origem_field, origem_default),
-                    request.form.get("referencia", ""), usuario)
+                    request.form.get("referencia", ""), usuario, chave=chave)
             if ok:
-                flash(f"{label} de {qtd:g} {item['unidade']} registrada.", "success")
+                flash(msg or f"{label} de {qtd:g} {item['unidade']} registrada.", "success")
                 conn.close()
                 return redirect(url_for(voltar_endpoint))
             flash(msg, "error")
-    historico = db.get_estoque_movimentos_item(conn, id_, 20)
+    from services.visibilidade_financeira import para_perfil
+    historico = [para_perfil(r, auth.can('estoque.financeiro'))
+                 for r in db.get_estoque_movimentos_item(conn, id_, 20)]
     conn.close()
     return render_template("form_estoque_mov.html", item=item, tipo=label,
                            historico=historico, obras=obras,

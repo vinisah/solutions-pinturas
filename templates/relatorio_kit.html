@@ -10,7 +10,7 @@
     .content { padding: 0 !important; }
     .doc-card { box-shadow: none !important; border: 1px solid #ccc !important; }
   }
-  /* Relatório sempre em tema claro — documento oficial precisa de contraste
+  /* Relatório sempre em tema claro · documento oficial precisa de contraste
      legivel e impressao consistente, independente da preferencia do usuario. */
   .doc-card, .doc-card * {
     --white:       #FFFFFF;
@@ -24,7 +24,7 @@
     color-scheme: light;
   }
   .doc-card {
-    background: #fff; border-radius: 12px;
+    background: #fff; color: #1C1C1E; border-radius: 12px;
     box-shadow: 0 2px 8px rgba(0,0,0,.06), 0 8px 24px rgba(0,0,0,.08);
     max-width: 700px; margin: 0 auto; padding: 36px 40px;
   }
@@ -60,21 +60,31 @@
     background: var(--amber-light); border: 1px solid #FDDEA0;
     font-size: 11.5px; color: var(--amber-dark); text-align: center;
   }
+  .doc-card { overflow-wrap: anywhere; }
+  .kit-item-row { gap: 12px; }
+  @media (max-width: 600px) {
+    .doc-card { padding: 20px 16px; }
+    .doc-header { flex-wrap: wrap; gap: 16px; }
+    .doc-grid, .doc-sign-grid { grid-template-columns: 1fr; }
+    .kit-item-row { flex-wrap: wrap; }
+  }
 </style>
 {% endblock %}
 
 {% block content %}
-<div class="no-print" style="display:flex;align-items:center;gap:10px;margin-bottom:16px">
-  <a href="{{ url_for('kits') }}" class="btn-ob-outline">
+<div class="no-print" style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:16px">
+  {% if current_user.role == 'admin' or can('kits.ver') or false %}
+  {% if can_route('kits') %}<a href="{{ url_for('kits') }}" class="btn-ob-outline">
     <i class="fa fa-arrow-left"></i> Kits
-  </a>
-  <a href="{{ url_for('relatorios') }}" class="btn-ob-outline">
+  </a>{% endif %}
+  {% endif %}
+  {% if can_route('relatorios') %}<a href="{{ url_for('relatorios') }}" class="btn-ob-outline">
     <i class="fa fa-file-lines"></i> Todos os Relatórios
-  </a>
+  </a>{% endif %}
   <div style="flex:1"></div>
-  <a href="{{ url_for('relatorio_kit_pdf', rel_id=rel.id) }}" class="btn-ob no-print">
-    <i class="fa fa-file-pdf"></i> Baixar PDF (nota)
-  </a>
+  {% if can_route('relatorio_kit_pdf') %}<a href="{{ url_for('relatorio_kit_pdf', rel_id=rel.id) }}" class="btn-ob no-print">
+    <i class="fa fa-file-pdf"></i> Baixar PDF
+  </a>{% endif %}
   <button onclick="window.print()" class="btn-ob-outline no-print">
     <i class="fa fa-print"></i> Imprimir
   </button>
@@ -93,7 +103,7 @@
     </div>
     <div style="text-align:right">
       <div style="font-size:10px;color:var(--gray-400);text-transform:uppercase;letter-spacing:1px">Kit</div>
-      <div style="font-size:20px;font-weight:800;color:var(--amber-dark)">{{ rel.kit_codigo or '#' + rel.kit_id|string }}</div>
+      <div style="font-size:20px;font-weight:800;color:var(--amber-dark)">{{ rel.kit_codigo or ('#' + rel.kit_id|string if rel.kit_id else 'Código não informado') }}</div>
     </div>
   </div>
 
@@ -103,44 +113,45 @@
   <div class="doc-grid">
     <div class="doc-field">
       <label>Nome do Kit</label>
-      <span>{{ rel.kit_nome or '—' }}</span>
+      <span>{{ rel.kit_nome or 'Não informado' }}</span>
     </div>
     <div class="doc-field">
       <label>Data de Saída</label>
-      <span>{{ rel.data_saida or '—' }}</span>
+      <span>{{ rel.data_saida_texto }}</span>
     </div>
     <div class="doc-field">
       <label>Responsável</label>
-      <span>{{ rel.responsavel or '—' }}</span>
+      <span>{{ rel.responsavel or 'Não informado' }}</span>
     </div>
     <div class="doc-field">
       <label>Obra / Destino</label>
-      <span>{{ rel.obra or '—' }}</span>
+      <span>{{ rel.obra or 'Não informado' }}</span>
     </div>
     <div class="doc-field">
       <label>Emitido por</label>
-      <span>{{ rel.emitido_por or '—' }}</span>
+      <span>{{ rel.emitido_por or 'Não informado' }}</span>
     </div>
     <div class="doc-field">
       <label>Emitido em</label>
-      <span>{{ rel.timestamp[:10] if rel.timestamp else '—' }}</span>
+      <span>{{ rel.timestamp|data_hora_br or 'Não informado' }}</span>
     </div>
   </div>
 
   <div style="margin-bottom:20px">
     <div style="font-size:11px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px">
-      Itens do Kit ({{ rel.itens|length }})
+      Itens do Kit{% if not rel.itens_a_conferir %} ({{ rel.itens|length }}){% endif %}
     </div>
+    {% if rel.itens_a_conferir %}<p role="status">Itens a conferir: há dados incompletos ou inválidos no registro.</p>{% endif %}
     {% for item in rel.itens %}
     <div class="kit-item-row">
       <div>
-        <div class="kit-item-name">{{ item.nome }}</div>
+        <div class="kit-item-name">{{ item.nome_texto }}</div>
         <div class="kit-item-type">{{ item.tipo or 'Item' }}</div>
       </div>
-      <div class="kit-item-qty">{{ item.quantidade }}x</div>
+      <div class="kit-item-qty">{{ item.quantidade_texto }}</div>
     </div>
     {% else %}
-    <div style="text-align:center;padding:20px;color:var(--gray-400);font-size:13px">Nenhum item registrado</div>
+    {% if not rel.itens_a_conferir %}<div style="text-align:center;padding:20px;color:var(--gray-400);font-size:13px">Nenhum item registrado</div>{% endif %}
     {% endfor %}
   </div>
 
@@ -160,8 +171,7 @@
 
   <div class="doc-footer-note">
     <i class="fa fa-circle-info" style="margin-right:5px"></i>
-    Itens do estoque foram descontados automaticamente na saída do kit.
-    Este documento comprova a entrega e deve ser assinado pelo responsável.
+    {{ rel.nota }}
   </div>
 </div>
 {% endblock %}

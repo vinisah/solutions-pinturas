@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}Histórico dos setores{% endblock %}
+{% block topbar_title %}Histórico dos setores{% endblock %}
+{% block content %}
+<div class="ph"><div class="ph-body"><h1>Histórico dos setores</h1><p>Cadastros, exclusões e recuperações de setores registrados a partir da implantação deste histórico, inclusive junto com a obra. Alterações anteriores não são reconstruídas.</p></div></div>
+<p>{% if can_route('diarios') %}<a href="{{ url_for('diarios') }}">Diários</a>{% endif %} · {% if can_route('historico_setores') %}<a href="{{ url_for('historico_setores') }}">Registros mais recentes</a>{% endif %}</p>
+{% for item in itens %}
+<article class="form-card mb-3" style="overflow-wrap:anywhere">
+<h2 style="font-size:1.1rem">{{ item.acao }} · {{ item.dados.nome }} (#{{ item.setor_id }})</h2>
+<p>Obra registrada: {{ item.obra_nome or 'Não informada' }} (#{{ item.obra_id }})</p>
+<p>{{ item.usuario }} · {{ item.criado_em|data_hora_br }}</p>
+<p>Situação registrada: {{ item.dados.status or 'Não informada' }}</p>
+<p style="white-space:pre-wrap">{{ item.dados.descricao or 'Sem descrição' }}</p>
+</article>
+{% else %}<div class="form-card">Nenhum evento registrado neste histórico.</div>{% endfor %}
+{% if mais %}<p>{% if can_route('historico_setores') %}<a href="{{ url_for('historico_setores',antes=itens[-1].id) }}">Próxima página</a>{% endif %}</p>{% endif %}
+{% endblock %}

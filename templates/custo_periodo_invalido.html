@@ -1,0 +1,8 @@
+{% extends 'base.html' %}
+{% block title %}Conferir período{% endblock %}
+{% block topbar_title %}Conferir período{% endblock %}
+{% block content %}
+<div class="ph"><div class="ph-body"><h1>Confira as datas</h1><p>{{ erro }}</p></div></div>
+<div class="form-card"><p>Período recebido: {{ recebido_inicio or 'Sem início' }} até {{ recebido_fim or 'Sem fim' }}.</p><p>Nenhum relatório foi calculado com esse período.</p></div>
+{% include 'custo_periodo.html' %}
+{% endblock %}

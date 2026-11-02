@@ -1,7 +1,19 @@
 {% extends "base.html" %}
 {% block title %}Relatórios{% endblock %}
 {% block topbar_title %}Relatórios{% endblock %}
+{% block extra_head %}
+<style>
+.relatorios-painel .kpi-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.relatorios-atalhos a { white-space:normal; max-width:100%; }
+.relatorios-painel .tbl { min-width:760px; }
+@media(max-width:600px){
+  .relatorios-painel .kpi-grid { grid-template-columns:minmax(0,1fr); }
+  .relatorios-painel .tcard-header { flex-direction:column;align-items:flex-start;gap:12px; }
+}
+</style>
+{% endblock %}
 {% block content %}
+<div class="relatorios-painel">
 
 <div class="ph">
   <div class="ph-body">
@@ -10,15 +22,15 @@
   </div>
 </div>
 
-{% if current_user.role == 'admin' or current_user.permissions.get('diario') or current_user.permissions.get('visualizacao') %}
-<div class="d-flex gap-2 mb-3 flex-wrap">
-  <a href="{{ url_for('diarios') }}" class="btn-ob-outline"><i class="fa fa-book me-1"></i>Diários de Obra (por obra, cliente, equipe e período)</a>
-  <a href="{{ url_for('diario_pendencias') }}" class="btn-ob-outline"><i class="fa fa-triangle-exclamation me-1"></i>Pendências abertas</a>
+{% if current_user.role == 'admin' or can('diario.ver') or false %}
+<div class="relatorios-atalhos d-flex gap-2 mb-3 flex-wrap">
+  {% if can_route('diarios') %}<a href="{{ url_for('diarios') }}" class="btn-ob-outline"><i class="fa fa-book me-1"></i>Diários de Obra (por obra, cliente, equipe e período)</a>{% endif %}
+  {% if can_route('diario_pendencias') %}<a href="{{ url_for('diario_pendencias') }}" class="btn-ob-outline"><i class="fa fa-triangle-exclamation me-1"></i>Pendências abertas</a>{% endif %}
 </div>
 {% endif %}
 
 <!-- KPIs -->
-<div class="kpi-grid mb-4" style="grid-template-columns:repeat(3,1fr)">
+<div class="kpi-grid mb-4">
   <div class="kpi-card amber">
     <div class="kpi-top">
       <div class="kpi-label-top">Arquivos de Retirada</div>
@@ -37,7 +49,7 @@
   </div>
   <div class="kpi-card green">
     <div class="kpi-top">
-      <div class="kpi-label-top">Saídas de Estoque</div>
+      <div class="kpi-label-top">Movimentos de Estoque</div>
       <div class="kpi-icon-box"><i class="fa fa-boxes-stacked"></i></div>
     </div>
     <div class="kpi-num">{{ movs|length }}</div>
@@ -52,33 +64,35 @@
       <div class="tcard-title"><i class="fa fa-file-signature me-2" style="color:var(--amber)"></i>Arquivos de Retirada de Ferramentas</div>
       <div class="tcard-sub">Gerados automaticamente a cada movimentação</div>
     </div>
-    <a href="{{ url_for('documentos') }}" class="btn-ob-outline btn-ob-sm">Ver todos</a>
+    {% if can_route('documentos') %}<a href="{{ url_for('documentos') }}" class="btn-ob-outline btn-ob-sm">Ver todos</a>{% endif %}
   </div>
+  {% if docs %}
   <div style="overflow-x:auto">
-    <table class="tbl">
+    <table class="tbl" data-ui-records data-ui-primary="1" data-ui-meta="2" data-ui-status="-1">
       <thead>
         <tr><th scope="col">Nº Doc</th><th scope="col">Ferramenta</th><th scope="col">Responsável</th><th scope="col">Destino</th><th scope="col">Data</th><th scope="col">Ações</th></tr>
       </thead>
       <tbody>
         {% for d in docs %}
         <tr>
-          <td><span class="code">{{ d.numero }}</span></td>
-          <td style="font-weight:600">{{ d.ferramenta_label or '—' }}</td>
-          <td>{{ d.responsavel or '—' }}</td>
-          <td class="text-muted">{{ d.destino or '—' }}</td>
-          <td class="text-muted">{{ d.data or '—' }}</td>
+          <td><span class="code">{{ d.numero }}</span><br>Versão {{ d.versao }} · {{ d.situacao }}</td>
+          <td style="font-weight:600">{{ d.ferramenta_label or 'Não informado' }}</td>
+          <td>{{ d.responsavel or 'Não informado' }}</td>
+          <td class="text-muted">{{ d.destino or 'Não informado' }}</td>
+          <td class="text-muted">{{ d.data|data_br or 'Não informado' }}</td>
           <td>
-            <a href="{{ url_for('documento_retirada', mov_id=d.movimentacao_id) }}" class="tbl-action" title="Ver documento">
+            {% if can_route('documento_retirada') %}<a href="{{ url_for('documento_retirada', mov_id=d.movimentacao_id) }}" class="tbl-action" title="Ver documento" aria-label="Ver documento {{ d.numero }}">
               <i class="fa fa-eye"></i>
-            </a>
+            </a>{% endif %}
           </td>
         </tr>
-        {% else %}
-        <tr><td colspan="6"><div class="empty-state"><i class="fa fa-file-signature"></i><p>Nenhum arquivo de retirada gerado</p></div></td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  {% else %}
+  <div class="empty-state"><i class="fa fa-file-signature" aria-hidden="true"></i><p>Nenhum arquivo de retirada gerado</p></div>
+  {% endif %}
 </div>
 
 <!-- Relatórios de Kit -->
@@ -89,8 +103,9 @@
       <div class="tcard-sub">Gerados na saída de cada kit para obra</div>
     </div>
   </div>
+  {% if rels %}
   <div style="overflow-x:auto">
-    <table class="tbl">
+    <table class="tbl" data-ui-records data-ui-primary="0" data-ui-meta="2" data-ui-status="-1">
       <thead>
         <tr><th scope="col">Kit</th><th scope="col">Responsável</th><th scope="col">Obra</th><th scope="col">Data Saída</th><th scope="col">Itens</th><th scope="col">Ações</th></tr>
       </thead>
@@ -98,22 +113,23 @@
         {% for r in rels %}
         <tr>
           <td style="font-weight:600">{{ r.kit_nome }}</td>
-          <td>{{ r.responsavel or '—' }}</td>
-          <td class="text-muted">{{ r.obra or '—' }}</td>
-          <td class="text-muted">{{ r.data_saida or '—' }}</td>
-          <td><span class="bs bs-andamento">{{ r.itens|length }} item{{ 's' if r.itens|length != 1 }}</span></td>
+          <td>{{ r.responsavel or 'Não informado' }}</td>
+          <td class="text-muted">{{ r.obra or 'Não informado' }}</td>
+          <td class="text-muted">{{ r.data_saida_texto }}</td>
+          <td>{% if r.itens_a_conferir %}Itens a conferir{% else %}<span class="bs bs-andamento">{{ r.itens|length }} {{ 'item' if r.itens|length == 1 else 'itens' }}</span>{% endif %}</td>
           <td>
-            <a href="{{ url_for('relatorio_kit', rel_id=r.id) }}" class="tbl-action" title="Ver relatório">
+            {% if can_route('relatorio_kit') %}<a href="{{ url_for('relatorio_kit', rel_id=r.id) }}" class="tbl-action" title="Ver relatório" aria-label="Ver relatório de {{ r.kit_nome }}">
               <i class="fa fa-eye"></i>
-            </a>
+            </a>{% endif %}
           </td>
         </tr>
-        {% else %}
-        <tr><td colspan="6"><div class="empty-state"><i class="fa fa-box-open"></i><p>Nenhum relatório de kit gerado</p></div></td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  {% else %}
+  <div class="empty-state"><i class="fa fa-box-open" aria-hidden="true"></i><p>Nenhum relatório de kit gerado</p></div>
+  {% endif %}
 </div>
 
 <!-- Movimentos de Estoque -->
@@ -121,11 +137,12 @@
   <div class="tcard-header">
     <div>
       <div class="tcard-title"><i class="fa fa-boxes-stacked me-2" style="color:var(--green)"></i>Movimentos de Estoque</div>
-      <div class="tcard-sub">Saídas registradas via kits e movimentações</div>
+      <div class="tcard-sub">Últimos 50 registros: saldo inicial, entradas, saídas, ajustes e alterações de cadastro. Sinal indica aumento (+) ou redução (-) do estoque; não é o saldo atual.</div>
     </div>
   </div>
+  {% if movs %}
   <div style="overflow-x:auto">
-    <table class="tbl">
+    <table class="tbl" data-ui-records data-ui-primary="0" data-ui-meta="2" data-ui-status="1">
       <thead>
         <tr><th scope="col">Produto</th><th scope="col">Tipo</th><th scope="col">Qtd</th><th scope="col">Origem</th><th scope="col">Referência</th><th scope="col">Usuário</th><th scope="col">Data</th></tr>
       </thead>
@@ -134,18 +151,20 @@
         <tr>
           <td style="font-weight:600">{{ m.produto }}</td>
           <td><span class="bs bs-manutencao">{{ m.tipo }}</span></td>
-          <td style="font-weight:700;color:var(--red)">-{{ m.quantidade }}</td>
-          <td class="text-muted">{{ m.origem or '—' }}</td>
-          <td class="text-muted">{{ m.referencia or '—' }}</td>
-          <td>{{ m.usuario or '—' }}</td>
-          <td class="text-muted">{{ m.timestamp[:10] if m.timestamp else '—' }}</td>
+          <td style="font-weight:700">{{ m.quantidade_texto }}{% if m.mostrar_unidade %} {{ m.unidade_snapshot or '(unidade não registrada)' }}{% endif %}</td>
+          <td class="text-muted">{{ m.origem or 'Não informado' }}</td>
+          <td class="text-muted">{{ m.referencia or 'Não informado' }}</td>
+          <td>{{ m.usuario or 'Não informado' }}</td>
+          <td class="text-muted">{{ m.timestamp|data_hora_br or 'Não informado' }}</td>
         </tr>
-        {% else %}
-        <tr><td colspan="7"><div class="empty-state"><i class="fa fa-boxes-stacked"></i><p>Nenhuma saída de estoque registrada</p></div></td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  {% else %}
+  <div class="empty-state"><i class="fa fa-boxes-stacked" aria-hidden="true"></i><p>Nenhum movimento de estoque registrado</p></div>
+  {% endif %}
 </div>
 
+</div>
 {% endblock %}

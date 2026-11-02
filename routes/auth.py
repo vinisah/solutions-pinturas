@@ -1,9 +1,9 @@
-"""routes.auth — login, logout, registro público, gerenciamento de usuários."""
+"""routes.auth. login, logout, registro público, gerenciamento de usuários."""
 import re
 import sqlite3
 from urllib.parse import urlparse
 
-# SEC-21: username permitido — 3 a 32 chars, letras/números/. _ -
+# SEC-21: username permitido. 3 a 32 chars, letras/números/. _ -
 _USERNAME_RE = re.compile(r"^[a-zA-Z0-9._-]{3,32}$")
 from flask import render_template, request, redirect, url_for, flash, session
 
@@ -26,6 +26,16 @@ def _safe_next(url):
 
 
 def register(app):
+
+    def formulario_usuario(original=None):
+        from services.usuarios import PERMISSOES
+        original = original or {}
+        resultado = {k: request.form.get(k, '') for k in ('nome', 'username', 'role', 'ativo', 'funcionario_id')}
+        resultado.update({p: request.form.get(p, '0') for p in PERMISSOES})
+        resultado.update({k: v for k, v in request.form.items() if k == 'modelo_permissoes' or k.startswith('acesso_')})
+        if original:
+            resultado.update(id=original['id'], username=original['username'])
+        return resultado
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
@@ -98,31 +108,30 @@ def register(app):
     @app.route("/setup/usuarios/novo", methods=["GET", "POST"])
     @auth_module.admin_required
     def novo_usuario():
+        from formularios import validar_operacao
         conn = _conn()
         try:
-            funcs = db.get_funcionarios(conn)
+            funcs = db.get_funcionarios(conn, status='Ativo')
+            item = None
             if request.method == "POST":
                 form_data = request.form.to_dict()
-                ok, msg = auth_module.check_strong_password(form_data.get("senha", ""))
-                if not ok:
-                    flash(f"Senha fraca: {msg}", "error")
-                    return render_template("form_usuario.html", item=None, acao="Novo", funcionarios=funcs)
+                item = formulario_usuario()
                 try:
-                    db.insert_usuario(conn, form_data)
+                    db.insert_usuario(conn, form_data, chave=validar_operacao(), quem=session.get('username', ''))
                     flash(f"Usuário '{form_data['username']}' criado com sucesso!", "success")
                     return redirect(url_for("setup"))
                 except sqlite3.IntegrityError:
                     flash("Erro: username já existe.", "error")
                 except db.ValidationError as e:
                     flash(f"Erro: {e}", "error")
-                return render_template("form_usuario.html", item=None, acao="Novo", funcionarios=funcs)
-            return render_template("form_usuario.html", item=None, acao="Novo", funcionarios=funcs)
+            return render_template("form_usuario.html", item=item, acao="Novo", funcionarios=funcs)
         finally:
             conn.close()
 
     @app.route("/setup/usuarios/editar/<int:id_>", methods=["GET", "POST"])
     @auth_module.admin_required
     def editar_usuario(id_):
+        from services.usuarios import versao_usuario
         conn = _conn()
         try:
             item = db.get_usuario_id(conn, id_)
@@ -130,27 +139,21 @@ def register(app):
                 flash("Usuário não encontrado.", "warning")
                 return redirect(url_for("setup"))
             funcs = db.get_funcionarios(conn)
+            versao = versao_usuario(conn, id_)
             if request.method == "POST":
                 form_data = request.form.to_dict()
-                if form_data.get("senha", "").strip():
-                    ok, msg = auth_module.check_strong_password(form_data["senha"])
-                    if not ok:
-                        flash(f"Senha fraca: {msg}", "error")
-                        return render_template("form_usuario.html", item=item, acao="Editar", funcionarios=funcs)
+                item = formulario_usuario(item)
                 try:
-                    db.update_usuario(conn, id_, form_data)
+                    db.update_usuario(conn, id_, form_data, versao=request.form.get('versao', ''),
+                        quem=session.get('username', ''),
+                        manter_sessao=session.get('session_token') if id_ == session.get('user_id') else None)
                 except db.ValidationError as e:
                     flash(str(e), "error")
                     return render_template("form_usuario.html", item=item,
-                                           acao="Editar", funcionarios=funcs)
-                # SEC-06: força re-login com permissões/estado novos — MAS não derruba
-                # a própria sessão do admin que está editando a si mesmo (a re-checagem
-                # de _check_session já re-hidrata role/perms a cada request).
-                if id_ != session.get("user_id"):
-                    db.delete_sessions_by_user(conn, id_)
+                                           acao="Editar", funcionarios=funcs, versao=versao)
                 flash("Usuário atualizado!", "success")
                 return redirect(url_for("setup"))
-            return render_template("form_usuario.html", item=item, acao="Editar", funcionarios=funcs)
+            return render_template("form_usuario.html", item=item, acao="Editar", funcionarios=funcs, versao=versao)
         finally:
             conn.close()
 
@@ -160,9 +163,7 @@ def register(app):
         conn = _conn()
         try:
             item = db.get_usuario_id(conn, id_)
-            if item and item.get('role') != 'admin':
-                db.delete_usuario(conn, id_)
-                db.delete_sessions_by_user(conn, id_)  # SEC-06: encerra sessões do excluído
+            if item and db.delete_usuario(conn, id_):
                 _audit(conn, f"DELETE usuario id={id_} username={item.get('username','?')}")
                 flash(f"Usuário '{item['username']}' excluído.", "success")
             else:
@@ -175,19 +176,23 @@ def register(app):
     @auth_module.admin_required
     def aprovar_pendente(id_):
         conn = _conn()
-        ok = db.aprovar_usuario_pendente(conn, id_)
-        conn.close()
+        try:
+            ok = db.aprovar_usuario_pendente(conn, id_, quem=session.get('username', ''))
+        finally:
+            conn.close()
         if ok:
             flash("Usuário aprovado e criado com sucesso!", "success")
         else:
-            flash("Erro ao aprovar — usuário pode já existir.", "error")
+            flash("Não foi possível aprovar: a solicitação pode já ter sido atendida ou o nome de usuário estar em uso. Confira a lista; solicitações conflitantes são preservadas.", "error")
         return redirect(url_for("setup"))
 
     @app.route("/setup/pendentes/rejeitar/<int:id_>", methods=["POST"])
     @auth_module.admin_required
     def rejeitar_pendente(id_):
         conn = _conn()
-        db.rejeitar_usuario_pendente(conn, id_)
-        conn.close()
+        try:
+            db.rejeitar_usuario_pendente(conn, id_)
+        finally:
+            conn.close()
         flash("Solicitação rejeitada.", "success")
         return redirect(url_for("setup"))

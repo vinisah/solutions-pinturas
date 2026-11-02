@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% block title %}Conferir exclusão do setor{% endblock %}
+{% block topbar_title %}Conferir setor{% endblock %}
+{% block extra_head %}
+<style>
+  .setor-conferencia { display:grid; grid-template-columns:110px minmax(0,1fr); gap:12px 16px; margin-bottom:24px; }
+  .setor-conferencia dt { font-weight:700; }
+  .setor-conferencia dd { margin:0; overflow-wrap:anywhere; }
+  @media(max-width:480px) { .setor-conferencia { grid-template-columns:1fr; gap:4px; } .setor-conferencia dd { margin-bottom:12px; } }
+</style>
+{% endblock %}
+{% block content %}
+<div class="ph"><h1>Enviar setor à lixeira</h1><p>Confira a obra e o setor antes de confirmar.</p></div>
+<div class="form-card">
+  <dl class="setor-conferencia"><dt>Obra</dt><dd>{{ setor.obra_nome }}</dd><dt>Setor</dt><dd>{{ setor.nome }}</dd>
+    <dt>Situação</dt><dd>{{ setor.status }}</dd><dt>Descrição</dt><dd style="white-space:pre-wrap;overflow-wrap:anywhere">{{ setor.descricao or 'Sem descrição' }}</dd></dl>
+  <p>Um administrador poderá restaurar este cadastro pela lixeira. Setores vinculados a diários não podem ser excluídos.</p>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="operacao_token" value="{{ operacao_token }}">
+    <input type="hidden" name="versao" value="{{ versao }}">
+    <div class="d-flex flex-wrap gap-2">
+      <button type="submit" class="btn-ob">Confirmar envio à lixeira</button>
+      <a href="{{ request.path }}" class="btn-ob-outline">Reabrir dados atuais</a>
+      {% if can_route('obra_setores') %}<a href="{{ url_for('obra_setores',obra_id=setor.obra_id) }}" class="btn-ob-outline">Cancelar</a>{% endif %}
+    </div>
+  </form>
+</div>
+{% endblock %}

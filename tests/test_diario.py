@@ -35,7 +35,7 @@ def _diario_completo(conn, obra_id, func_id, com_foto=True):
     db.replace_diario_filhos(
         conn, did,
         [{"descricao": "Pintura de fachada", "local": "Bloco A"}],
-        [{"funcionario_id": func_id, "nome": "FUNC TESTE", "funcao": "Pintor"}],
+        [{"funcionario_id": func_id, "nome": conn.execute('SELECT nome FROM funcionarios WHERE id=?', (func_id,)).fetchone()[0], "funcao": "Pintor"}],
         [{"material": "Tinta acrílica", "cor": "Branco"}],
         [])
     if com_foto:
@@ -227,16 +227,17 @@ class TestDiarioFluxo:
         with pytest.raises(ValidationError):
             db.delete_equipe(conn, eid)
 
-    def test_excluir_funcionario_limpa_equipe(self, conn):
-        # Correção J: excluir funcionário remove dos membros e zera encarregado.
+    def test_excluir_funcionario_preserva_equipe(self, conn):
+        # Excluir não deve apagar silenciosamente a composição da equipe.
         f1 = _func(conn, "ENC UM")
         eid = db.insert_equipe(conn, {"nome": "EqLimpa", "encarregado_id": f1}, [f1])
-        db.delete_funcionario(conn, f1, "t")
+        with pytest.raises(ValidationError, match='equipe'):
+            db.delete_funcionario(conn, f1, "t")
         eq = db.get_equipe(conn, eid)
-        assert eq["membros"] == [] and eq["encarregado_id"] is None
+        assert len(eq["membros"]) == 1 and eq["encarregado_id"] == f1
         # get_equipes: contagem bate com a lista (sem órfão)
         n = next(e["n_membros"] for e in db.get_equipes(conn) if e["id"] == eid)
-        assert n == 0
+        assert n == 1
 
     def test_pdf_com_fotos_reais_impar(self, conn, tmp_path):
         # Regressão: nº ÍMPAR de fotos reais em disco quebrava o PDF (célula
@@ -272,17 +273,17 @@ class TestDiarioFluxo:
         assert build_diario_pdf(d, [])[:4] == b"%PDF"
 
     def test_percentual_texto_nao_quebra_pdf(self, conn):
-        # Correção #2: serv_pct texto não-numérico é coagido (não quebra o PDF).
+        # Percentual brasileiro válido e campo opcional vazio não quebram o PDF.
         oid = _obra(conn)
         fid = _func(conn)
         did = _diario_completo(conn, oid, fid)
         db.replace_diario_filhos(
             conn, did,
-            [{"descricao": "Pintura", "percentual": "abc"},
+            [{"descricao": "Pintura", "percentual": ""},
              {"descricao": "Massa", "percentual": "50,5"}],
             [{"nome": "F"}], [], [])
         servs = db.get_diario(conn, did)["servicos"]
-        assert servs[0]["percentual"] is None          # 'abc' → None
+        assert servs[0]["percentual"] is None          # vazio → None
         assert abs(servs[1]["percentual"] - 50.5) < 0.01  # '50,5' → 50.5
         from pdf_nf import build_diario_pdf
         assert build_diario_pdf(db.get_diario(conn, did), [])[:4] == b"%PDF"
@@ -351,13 +352,18 @@ class TestDiarioRotas:
 
     def test_upload_foto_e_enviar(self, client, csrf_token):
         _, _, did = self._setup(client)
-        # foto pequena fake (o servidor valida tamanho/extensão, não o conteúdo)
+        from PIL import Image
+        imagem = io.BytesIO()
+        Image.new('RGB', (16, 16), 'white').save(imagem, format='JPEG')
+        imagem.seek(0)
         data = {
             "csrf_token": csrf_token,
             "categoria": "Serviço executado",
             "legenda": "vista geral",
-            "fotos": (io.BytesIO(b"\xff\xd8\xff fake jpg"), "obra.jpg"),
+            "fotos": (imagem, "obra.jpg"),
         }
+        from tests.forms import form_data
+        data = form_data(client,f"/diarios/{did}",data)
         r = client.post(f"/diarios/{did}/fotos", data=data,
                         content_type="multipart/form-data", follow_redirects=True)
         assert r.status_code == 200
@@ -365,7 +371,8 @@ class TestDiarioRotas:
         assert len(db.get_diario(conn, did)["fotos"]) == 1
         conn.close()
         # agora envia
-        r = client.post(f"/diarios/{did}/enviar", data={"csrf_token": csrf_token},
+        from tests.forms import post_form
+        r = post_form(client, f"/diarios/{did}/enviar",
                         follow_redirects=True)
         assert r.status_code == 200
         conn = db.get_conn()
@@ -376,9 +383,10 @@ class TestDiarioRotas:
         _, _, did = self._setup(client)
         from constants import DIARIO_FOTO_MAX_BYTES
         blob = io.BytesIO(b"x" * (DIARIO_FOTO_MAX_BYTES + 1))
+        from tests.forms import form_data
         r = client.post(f"/diarios/{did}/fotos",
-                        data={"csrf_token": csrf_token, "categoria": "Outros",
-                              "legenda": "", "fotos": (blob, "grande.jpg")},
+                        data=form_data(client,f"/diarios/{did}", {"categoria": "Outros",
+                              "legenda": "", "fotos": (blob, "grande.jpg")}),
                         content_type="multipart/form-data", follow_redirects=True)
         assert r.status_code == 200
         conn = db.get_conn()
@@ -391,10 +399,14 @@ class TestDiarioRotas:
         assert r.status_code == 200 and r.data[:4] == b"%PDF"
 
     def test_clientes_crud_rotas(self, client, csrf_token):
-        r = client.post("/clientes/novo",
-                        data={"csrf_token": csrf_token, "nome": "Sicredi"},
+        from tests.forms import post_form
+        r = post_form(client, "/clientes/novo",
+                        data={"nome": "Sicredi"},
                         follow_redirects=True)
         assert r.status_code == 200 and "Sicredi".encode() in r.data
+        conn = db.get_conn()
+        assert conn.execute("SELECT 1 FROM clientes WHERE nome='Sicredi'").fetchone()
+        conn.close()
 
     def test_novo_diario_form_carrega(self, client):
         r = client.get("/diarios/novo")

@@ -1,0 +1,75 @@
+<div class="mov-lots" aria-label="Registros de movimentações">
+{% for lt in lotes %}
+{% set doc_id = lt.mov_ids | select('in', docs) | first %}
+{% set total_exibido = lt.grupos_ferramentas | sum(attribute='total') %}
+{% set pendencias_exibidas = lt.grupos_ferramentas | sum(attribute='pendencias') %}
+<article class="mov-lot tcard" aria-labelledby="mov-title-{{ lt.id_exibicao }}" data-mov-lot>
+  <header class="mov-lot-heading">
+    <div class="mov-lot-code"><span class="code" id="mov-title-{{ lt.id_exibicao }}">MOV-{{ '%03d'|format(lt.id_exibicao) }}</span>
+      <span class="bs {{ 'bs-concluida' if lt.status=='Concluída' else 'bs-emuso' }}">{{ lt.status }}</span></div>
+    <time class="mov-date">{{ lt.data|data_br }}</time>
+  </header>
+  <div class="mov-lot-meta"><strong class="mov-destination">{{ lt.destino or 'Destino não informado' }}</strong>
+    <span class="mov-person">Responsável: {{ lt.responsavel_nome or 'Não informado' }}</span></div>
+  <div class="mov-counts">
+    <span>{% if filtro_status == 'Ativa' %}{{ lt.em_campo }} em campo{% else %}{{ lt.em_campo }}/{{ lt.total }} em campo{% endif %}</span>
+    {% if lt.devolvidos and filtro_status != 'Ativa' %}<span class="mov-returned">{{ lt.devolvidos }} {{ 'devolvida' if lt.devolvidos == 1 else 'devolvidas' }}</span>{% endif %}
+    {% if lt.a_conferir %}<span class="mov-alert">{{ lt.a_conferir }} a conferir</span>{% endif %}
+    {% if pendencias_exibidas %}<span class="mov-alert">{{ pendencias_exibidas }} {{ 'não devolvida' if pendencias_exibidas == 1 else 'não devolvidas' }}</span>{% endif %}
+  </div>
+  <div class="mov-group-tabs" hidden aria-label="Grupos de ferramentas da movimentação {{ lt.id_exibicao }}">
+    {% for grupo in lt.grupos_ferramentas %}
+    <button type="button" class="mov-group-button" data-mov-target="mov-group-{{ lt.id_exibicao }}-{{ loop.index }}"
+      aria-controls="mov-group-{{ lt.id_exibicao }}-{{ loop.index }}" aria-expanded="{{ 'true' if grupo.encontrado else 'false' }}">
+      <span>{{ grupo.nome }}</span><span class="mov-quantity">{{ grupo.total }}</span><i class="fa fa-chevron-down" aria-hidden="true"></i>
+    </button>
+    {% endfor %}
+  </div>
+  <div class="mov-group-panels">
+    {% for grupo in lt.grupos_ferramentas %}
+    <details class="mov-group" id="mov-group-{{ lt.id_exibicao }}-{{ loop.index }}" data-pending="{{ 'true' if grupo.a_conferir or grupo.pendencias else 'false' }}" {% if grupo.encontrado %}open{% endif %}>
+      <summary>{{ grupo.nome }} <span class="mov-quantity">{{ grupo.total }}</span></summary>
+      <div class="mov-group-content">
+        <div class="mov-group-heading"><h2>{{ grupo.nome }}</h2><span>{{ grupo.em_campo }} em campo{% if filtro_status != 'Ativa' %} · {{ grupo.devolvidos }} {{ 'devolvida' if grupo.devolvidos == 1 else 'devolvidas' }}{% endif %}{% if grupo.a_conferir %} · {{ grupo.a_conferir }} a conferir{% endif %}</span></div>
+        <ul class="mov-tool-grid">
+          {% for it in grupo.itens %}
+          <li class="mov-tool-item{% if it.status == 'A conferir' or it.nao_devolvida %} mov-tool-alert{% endif %}{% if it.encontrada_na_busca %} mov-tool-match{% endif %}">
+            <div class="mov-tool-name">{% if it.encontrada_na_busca %}<mark>{% endif %}<span style="font-weight:600">{{ it.ferramenta_desc }}</span>{% if it.encontrada_na_busca %}</mark>{% endif %}</div>
+            {% if it.status == 'Concluída' %}<span class="mov-tool-state mov-returned">Devolvida{% if it.devolvido_em %} em {{ it.devolvido_em|data_hora_br }} · {{ it.devolvido_por or 'responsável não informado' }}{% endif %}</span>
+            {% elif it.status == 'A conferir' %}<span class="mov-tool-state mov-alert-text">A conferir: {{ it.status_original or 'situação não informada' }}</span>
+            {% elif it.nao_devolvida %}<span class="mov-tool-state mov-alert-text">Não devolvida</span>
+            {% else %}<span class="mov-tool-state">Em campo</span>{% endif %}
+            {% if it.status == 'A conferir' and can('movimentacoes.corrigir') and pode_operar('movimentacoes', lt.responsavel_id) %}
+            {% if can_route('regularizar_movimentacao') %}<a href="{{ url_for('regularizar_movimentacao', mov_id=it.mov_id) }}" class="btn-ob-outline btn-ob-sm mov-check-action" aria-label="Conferir {{ it.ferramenta_desc }}">Conferir situação</a>{% endif %}
+            {% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+    </details>
+    {% endfor %}
+  </div>
+  <div class="mov-lot-footer">
+    <div class="mov-display-actions" hidden>
+      <button type="button" class="mov-text-button" data-mov-all aria-expanded="false">Ver todas ({{ total_exibido }})</button>
+      {% if pendencias_exibidas or (lt.a_conferir and filtro_status != 'Ativa') %}<button type="button" class="mov-text-button" data-mov-pending>Ver pendências</button>{% endif %}
+    </div>
+    <div class="mov-lot-actions">
+      {% if lt.a_conferir and filtro_status == 'Ativa' %}{% if can_route('movimentacoes') %}<a href="{{ url_for('movimentacoes', status='A conferir') }}" class="btn-ob-outline btn-ob-sm">Conferir situações</a>{% endif %}{% endif %}
+      {% if doc_id and pode_comprovante('movimentacoes', lt.responsavel_id) %}{% if can_route('documento_retirada') %}<a href="{{ url_for('documento_retirada', mov_id=doc_id) }}" class="btn-ob-outline btn-ob-sm" aria-label="Ver documento RET da movimentação {{ lt.id_exibicao }}"><i class="fa fa-file-signature" aria-hidden="true"></i> Ver RET</a>{% endif %}{% endif %}
+      {% if can_route('historico_movimentacoes') %}<a href="{{ url_for('historico_movimentacoes', lote=lt.lote_id) }}" class="btn-ob-outline btn-ob-sm">Histórico</a>{% endif %}
+      {% if lt.status == 'Ativa' and pode_operar('movimentacoes', lt.responsavel_id) %}
+      {% if can_route('editar_lote') %}<a href="{{ url_for('editar_lote', lote_id=lt.lote_id) }}" class="btn-ob-outline btn-ob-sm">Editar</a>{% endif %}
+      {% if can_route('devolver_lote') %}<a href="{{ url_for('devolver_lote', lote_id=lt.lote_id) }}" class="btn-ob-outline btn-ob-sm"><i class="fa fa-rotate-left" aria-hidden="true"></i> Devolver</a>{% endif %}
+      {% endif %}
+    </div>
+  </div>
+</article>
+{% else %}
+<div class="tcard empty-state">
+  {% set situacao_texto = {'Ativa':'ativa','Concluída':'concluída','A conferir':'a conferir'}[filtro_status] %}
+  <p>{% if filtro %}Nenhuma movimentação {{ situacao_texto }} encontrada para “{{ filtro }}”.{% else %}Nenhuma movimentação {{ situacao_texto }} registrada.{% endif %}</p>
+  {% if pode_movimentar %}{% if can_route('nova_movimentacao') %}<a href="{{ url_for('nova_movimentacao') }}" class="btn-ob">Nova Movimentação</a>{% endif %}{% endif %}
+</div>
+{% endfor %}
+</div>

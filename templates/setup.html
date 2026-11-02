@@ -2,10 +2,7 @@
 {% import "macros/_ui.html" as ui %}
 {% block title %}Configurações{% endblock %}
 {% block topbar_title %}Configurações{% endblock %}
-{% block extra_head %}
-  {# Auto-refresh da página de setup a cada 30s — mantém status online atualizado #}
-  <meta http-equiv="refresh" content="30">
-{% endblock %}
+
 {% block content %}
 
 <div class="ph">
@@ -44,12 +41,12 @@
         <div class="tcard-title"><i class="fa fa-users me-2" style="color:var(--amber)"></i>Usuários do Sistema</div>
         <div class="tcard-sub">Apenas administradores podem criar ou excluir usuários</div>
       </div>
-      <a href="{{ url_for('novo_usuario') }}" class="btn-ob">
+      {% if can_route('novo_usuario') %}<a href="{{ url_for('novo_usuario') }}" class="btn-ob">
         <i class="fa fa-plus"></i> Novo Usuário
-      </a>
+      </a>{% endif %}
     </div>
     <div style="overflow-x:auto">
-      <table class="tbl">
+      <table class="tbl" data-ui-records data-ui-primary="0" data-ui-meta="2" data-ui-status="4">
         <thead>
           <tr><th scope="col">Nome</th><th scope="col">Username</th><th scope="col">Perfil</th><th scope="col">Presença</th><th scope="col">Status</th><th scope="col">Permissões</th><th scope="col">Último Login</th><th scope="col">Ações</th></tr>
         </thead>
@@ -78,22 +75,21 @@
             </td>
             <td>
               <div style="display:flex;flex-wrap:wrap;gap:3px;max-width:240px">
-                {% if u.perm_ferramentas   %}<span style="font-size:10px;background:var(--gray-100);color:var(--gray-500);padding:2px 6px;border-radius:4px">Ferramentas</span>{% endif %}
-                {% if u.perm_movimentacoes %}<span style="font-size:10px;background:var(--gray-100);color:var(--gray-500);padding:2px 6px;border-radius:4px">Movim.</span>{% endif %}
-                {% if u.perm_kits          %}<span style="font-size:10px;background:var(--gray-100);color:var(--gray-500);padding:2px 6px;border-radius:4px">Kits</span>{% endif %}
-                {% if u.perm_estoque       %}<span style="font-size:10px;background:var(--gray-100);color:var(--gray-500);padding:2px 6px;border-radius:4px">Estoque</span>{% endif %}
-                {% if u.perm_obras         %}<span style="font-size:10px;background:var(--gray-100);color:var(--gray-500);padding:2px 6px;border-radius:4px">Obras</span>{% endif %}
-                {% if u.perm_funcionarios  %}<span style="font-size:10px;background:var(--gray-100);color:var(--gray-500);padding:2px 6px;border-radius:4px">Funcionários</span>{% endif %}
-                {% if u.perm_relatorios    %}<span style="font-size:10px;background:var(--gray-100);color:var(--gray-500);padding:2px 6px;border-radius:4px">Relatórios</span>{% endif %}
-                {% if u.perm_configuracoes %}<span style="font-size:10px;background:var(--amber-light);color:var(--amber-dark);padding:2px 6px;border-radius:4px">Config.</span>{% endif %}
+                {% if u.role == 'admin' %}<span class="bs bs-ativo">Acesso integral</span>
+                {% else %}
+                  {% set grants = permissoes_do_usuario(u) %}
+                  {% for modulo, nome, acoes in permissoes_catalogo if modulo ~ '.ver' in grants %}
+                  <span style="font-size:10px;background:var(--gray-100);color:var(--gray-500);padding:2px 6px;border-radius:4px">{{ nome }}</span>
+                  {% else %}<span>Sem acesso a módulos</span>{% endfor %}
+                {% endif %}
               </div>
             </td>
-            <td class="text-muted">{{ u.last_login[:16].replace('T',' ') if u.last_login else 'Nunca' }}</td>
+            <td class="text-muted">{{ u.last_login|data_hora_br if u.last_login else 'Nunca' }}</td>
             <td>
               <div style="display:flex;gap:5px">
-                <a href="{{ url_for('editar_usuario', id_=u.id) }}" class="tbl-action" title="Editar">
+                {% if can_route('editar_usuario') %}<a href="{{ url_for('editar_usuario', id_=u.id) }}" class="tbl-action" title="Editar">
                   <i class="fa fa-pen"></i>
-                </a>
+                </a>{% endif %}
                 {% if u.role != 'admin' %}
                 <button type="button" class="tbl-action danger"
                         onclick='confirmarExclusaoUsuario({{ url_for("excluir_usuario", id_=u.id)|tojson }}, {{ u.username|tojson }})'
@@ -119,8 +115,9 @@
     <div class="tcard-header">
       <div>
         <div class="tcard-title"><i class="fa fa-circle-dot me-2" style="color:#34C759"></i>Sessões Ativas</div>
-        <div class="tcard-sub">Cada login (browser/dispositivo) cria uma sessão. Página atualiza a cada 30s.</div>
+        <div class="tcard-sub">Cada entrada pelo navegador ou dispositivo cria uma sessão. Atualize para conferir a atividade mais recente.</div>
       </div>
+      <button type="button" class="btn-ob-outline" onclick="location.reload()">Atualizar sessões</button>
     </div>
     <div style="overflow-x:auto">
       <table class="tbl sessions-table">
@@ -144,17 +141,17 @@
               <div style="display:flex;align-items:center;gap:9px">
                 <div class="avatar">{{ s.user_nome[0].upper() if s.user_nome else '?' }}</div>
                 <div>
-                  <div style="font-weight:600">{{ s.user_nome or '—' }}</div>
-                  <div style="font-size:11px;color:var(--gray-400)"><span class="code">{{ s.user_username or '—' }}</span></div>
+                  <div style="font-weight:600">{{ s.user_nome or 'Não informado' }}</div>
+                  <div style="font-size:11px;color:var(--gray-400)"><span class="code">{{ s.user_username or 'Não informado' }}</span></div>
                 </div>
                 {% if is_current %}<span class="s-self-tag">ESTA SESSÃO</span>{% endif %}
               </div>
             </td>
             <td>{{ ui.online_badge(is_online, show_label=true) }}</td>
-            <td class="s-ip">{{ s.ip or '—' }}</td>
-            <td class="s-device">{{ (s.user_agent or '—')[:60] }}{{ '…' if s.user_agent and s.user_agent|length > 60 }}</td>
-            <td class="s-time">{{ s.created_at[:16].replace('T',' ') if s.created_at else '—' }}</td>
-            <td class="s-time">{{ s.last_seen[:16].replace('T',' ') if s.last_seen else '—' }}</td>
+            <td class="s-ip">{{ s.ip or 'Não informado' }}</td>
+            <td class="s-device">{{ (s.user_agent or 'Não informado')[:60] }}{{ '…' if s.user_agent and s.user_agent|length > 60 }}</td>
+            <td class="s-time">{{ s.created_at|data_hora_br or 'Não informado' }}</td>
+            <td class="s-time">{{ s.last_seen|data_hora_br or 'Não informado' }}</td>
             <td>
               <form method="post" action="{{ url_for('admin_encerrar_sessao', session_id=s.id) }}"
                     style="display:inline" onsubmit="return confirm('Encerrar esta sessão? O usuário será desconectado na próxima requisição.');">
@@ -198,7 +195,7 @@
               </div>
             </td>
             <td><span class="code">{{ p.username }}</span></td>
-            <td class="text-muted">{{ p.created_at[:16].replace('T',' ') if p.created_at else '—' }}</td>
+            <td class="text-muted">{{ p.created_at|data_hora_br or 'Não informado' }}</td>
             <td>
               <div style="display:flex;gap:5px">
                 <form method="post" action="{{ url_for('aprovar_pendente', id_=p.id) }}" style="display:inline">
@@ -242,10 +239,10 @@
         <tbody>
           {% for l in logs %}
           <tr>
-            <td class="text-muted">{{ l.timestamp[:16].replace('T',' ') if l.timestamp else '—' }}</td>
+            <td class="text-muted">{{ l.timestamp|data_hora_br or 'Não informado' }}</td>
             <td><span class="code">{{ l.username }}</span></td>
             <td>{{ l.acao }}</td>
-            <td class="text-muted">{{ l.ip or '—' }}</td>
+            <td class="text-muted">{{ l.ip or 'Não informado' }}</td>
           </tr>
           {% else %}
           <tr><td colspan="4"><div class="empty-state"><i class="fa fa-list-ul"></i><p>Nenhuma ação registrada</p></div></td></tr>
@@ -263,11 +260,11 @@
       <div class="tcard-title"><i class="fa fa-circle-info me-2" style="color:var(--amber)"></i>Informações do Sistema</div>
     </div>
     <div class="tcard-body">
-      <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:18px">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:18px">
         <div style="padding:16px;background:var(--gray-100);border-radius:9px">
           <div style="font-size:10.5px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px">Sistema</div>
-          <div style="font-size:14px;font-weight:700;color:var(--gray-900)">Solutions Pinturas</div>
-          <div style="font-size:12px;color:var(--gray-400)">Logística &amp; Gestão v3</div>
+          <div style="font-size:14px;font-weight:700;color:var(--gray-900)">{{ app_name }}</div>
+          <div style="font-size:12px;color:var(--gray-400)">Solutions Pinturas · Logística e Gestão</div>
         </div>
         <div style="padding:16px;background:var(--gray-100);border-radius:9px">
           <div style="font-size:10.5px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px">Banco de Dados</div>
@@ -276,8 +273,8 @@
         </div>
         <div style="padding:16px;background:var(--gray-100);border-radius:9px">
           <div style="font-size:10.5px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px">Segurança</div>
-          <div style="font-size:14px;font-weight:700;color:var(--green)">Máxima</div>
-          <div style="font-size:12px;color:var(--gray-400)">PBKDF2 · CSRF · 8h sessão · Bloqueio 5 tentativas</div>
+          <div style="font-size:14px;font-weight:700;color:var(--gray-900)">Controles de acesso</div>
+          <div style="font-size:12px;color:var(--gray-400)">Sessão de até 8 horas · Limite de tentativas de entrada</div>
         </div>
         <div style="padding:16px;background:var(--gray-100);border-radius:9px">
           <div style="font-size:10.5px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px">Usuário Atual</div>
@@ -290,10 +287,10 @@
 </div>
 
 <!-- Modal exclusão usuário -->
-<div class="modal-overlay" id="del-user-modal">
+<div class="modal-overlay" id="del-user-modal" role="dialog" aria-modal="true" aria-labelledby="del-user-title">
   <div class="modal-box">
     <div class="modal-icon"><i class="fa fa-triangle-exclamation" style="color:var(--amber);font-size:28px"></i></div>
-    <div class="modal-title">Excluir usuário?</div>
+    <div class="modal-title" id="del-user-title">Excluir usuário?</div>
     <div class="modal-sub" id="del-user-sub">Esta ação removerá o acesso permanentemente.</div>
     <form method="post" id="del-user-form">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -311,11 +308,18 @@
 {% block extra_js %}
 <script nonce="{{ csp_nonce }}">
 function showTab(name) {
+  if (!['users','sessions','pending','log','info'].includes(name)) name = 'users';
+  history.replaceState(null, '', '#' + name);
   ['users','sessions','pending','log','info'].forEach(t => {
     document.getElementById('tab-' + t).style.display = t === name ? '' : 'none';
     document.getElementById('tab-btn-' + t).classList.toggle('active', t === name);
   });
 }
+showTab(location.hash.slice(1));
+window.addEventListener('hashchange', () => {
+  const tab = location.hash.slice(1);
+  if (['users','sessions','pending','log','info'].includes(tab)) showTab(tab);
+});
 function confirmarExclusaoUsuario(url, username) {
   document.getElementById('del-user-sub').textContent = 'O usuário "' + username + '" perderá o acesso ao sistema.';
   document.getElementById('del-user-form').action = url;

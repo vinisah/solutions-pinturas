@@ -9,48 +9,58 @@
 <div class="form-card">
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if acao == 'Nova' %}
+    <input type="hidden" name="operacao_token" value="{{ operacao_token }}">
+    {% else %}
+    <input type="hidden" name="versao" value="{{ item.versao }}">
+    <p>Se a equipe mudar durante a edição, {% if can_route('editar_equipe') %}<a href="{{ url_for('editar_equipe', id_=item.id) }}">reabra e confira os dados atuais</a>{% endif %}.</p>
+    {% endif %}
+    <p>Vínculos inativos existentes podem ser mantidos ou removidos. Novas inclusões exigem funcionários ativos.</p>
     <div class="row g-3">
+      <div class="ui-form-section"><h2>Identificação da equipe</h2></div>
+
       <div class="col-md-6">
-        <label class="form-label">Nome da equipe *</label>
-        <input type="text" name="nome" class="form-control" required
+        <label class="form-label" for="equipe-nome">Nome da equipe *</label>
+        <input type="text" name="nome" id="equipe-nome" maxlength="200" class="form-control" required
                placeholder="Ex: Equipe Delta" value="{{ item.nome if item else '' }}">
       </div>
       <div class="col-md-6">
-        <label class="form-label">Encarregado</label>
-        <select name="encarregado_id" class="form-select">
-          <option value="">— sem encarregado —</option>
+        <label class="form-label" for="equipe-encarregado_id">Encarregado</label>
+        <select name="encarregado_id" id="equipe-encarregado_id" class="form-select">
+          <option value="">Sem encarregado</option>
           {% for f in funcionarios %}
-          <option value="{{ f.id }}" {{ 'selected' if item and item.encarregado_id == f.id }}>{{ f.nome }}</option>
+          <option value="{{ f.id }}" {{ 'selected' if item and item.encarregado_id|string == f.id|string }}>{{ f.nome }}{{ ' (inativo ou indisponível)' if not f.disponivel else '' }}</option>
           {% endfor %}
         </select>
       </div>
+      <div class="ui-form-section"><h2>Composição da equipe</h2></div>
       <div class="col-12">
         <label class="form-label">Integrantes</label>
         <div class="row g-1">
           {% for f in funcionarios %}
           <div class="col-md-4 col-6 d-flex align-items-center gap-2">
             <input type="checkbox" name="membros" value="{{ f.id }}" id="m{{ f.id }}"
-                   {{ 'checked' if f.id in membros_ids }}>
-            <label for="m{{ f.id }}" style="margin:0;cursor:pointer;font-size:.85rem">{{ f.nome }}</label>
+                   {{ 'checked' if f.id|string in membros_ids }}>
+            <label for="m{{ f.id }}" style="margin:0;cursor:pointer;font-size:.85rem">{{ f.nome }}{{ ' (inativo ou indisponível)' if not f.disponivel else '' }}</label>
           </div>
           {% endfor %}
         </div>
       </div>
       <div class="col-12">
-        <label class="form-label">Observações</label>
-        <textarea name="observacoes" class="form-control" rows="2">{{ item.observacoes if item else '' }}</textarea>
+        <label class="form-label" for="equipe-observacoes">Observações</label>
+        <textarea name="observacoes" id="equipe-observacoes" maxlength="3000" class="form-control" rows="2">{{ item.observacoes if item else '' }}</textarea>
       </div>
-      {% if item %}
+      {% if acao == 'Editar' %}
       <div class="col-12 d-flex align-items-center gap-2">
         <input type="checkbox" name="ativo" value="1" id="ativo-check"
-               {{ 'checked' if item.ativo else '' }}>
+               {{ 'checked' if item.ativo in [1, '1', 'on', true] else '' }}>
         <label for="ativo-check" style="margin:0;cursor:pointer">Ativa</label>
       </div>
       {% endif %}
     </div>
     <div class="d-flex gap-2 mt-4">
       <button type="submit" class="btn-ob"><i class="fa fa-check me-1"></i>Salvar</button>
-      <a href="{{ url_for('equipes') }}" class="btn-ob-outline">Cancelar</a>
+      {% if can_route('equipes') %}<a href="{{ url_for('equipes') }}" class="btn-ob-outline">Cancelar</a>{% endif %}
     </div>
   </form>
 </div>

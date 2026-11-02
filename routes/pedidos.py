@@ -1,17 +1,19 @@
-"""routes.pedidos — CRUD pedidos + iniciar/concluir/cancelar."""
+"""routes.pedidos. CRUD pedidos + iniciar/concluir/cancelar."""
 from flask import render_template, request, redirect, url_for, flash, session, jsonify
 
 import database as db
 import auth
 from helpers import _conn, _audit, _safe_int
 from constants import PedidoItemStatus
+from exceptions import ValidationError
+from formularios import validar_operacao
 
 
 def register(app):
 
     @app.route("/pedidos")
     @auth.login_required
-    @auth.view_required('estoque')  # SEC-05: leitura exige perm de estoque (ou visualização)
+    @auth.permission_required('pedidos.ver')
     def pedidos():
         conn = _conn()
         status_filtro = request.args.get("status", "")
@@ -30,7 +32,7 @@ def register(app):
 
     @app.route("/pedidos/novo", methods=["GET", "POST"])
     @auth.login_required
-    @auth.perm_required('estoque')  # SEC-05: criar pedido exige perm de estoque
+    @auth.permission_required('pedidos.operar')
     def novo_pedido():
         conn = _conn()
         try:
@@ -64,11 +66,15 @@ def register(app):
                             "tipo":       tipos[i]    if i < len(tipos)    else "outro",
                             "item_id":    _safe_int(item_ids[i], None) if i < len(item_ids) else None,
                         })
-                    pid = db.criar_pedido(conn, solicitante, funcionario_id, obra_nome,
-                                          observacoes, itens, session.get("username", ""),
-                                          obra_id=obra_id)
-                    flash(f"Pedido #{pid} criado com sucesso!", "success")
-                    return redirect(url_for("pedido_detalhe", id_=pid))
+                    try:
+                        pid = db.criar_pedido(conn, solicitante, funcionario_id, obra_nome,
+                                              observacoes, itens, session.get("nome", ""),
+                                              obra_id=obra_id, chave=validar_operacao())
+                    except ValidationError as exc:
+                        flash(str(exc), "error")
+                    else:
+                        flash(f"Pedido #{pid} criado com sucesso!", "success")
+                        return redirect(url_for("pedido_detalhe", id_=pid))
             funcs   = db.get_funcionarios(conn)
             obras   = db.get_obras(conn)
             estoque = db.get_estoque(conn)
@@ -79,7 +85,7 @@ def register(app):
 
     @app.route("/pedidos/<int:id_>")
     @auth.login_required
-    @auth.view_required('estoque')  # SEC-05: ver pedido exige perm de estoque (ou visualização)
+    @auth.permission_required('pedidos.ver')
     def pedido_detalhe(id_):
         conn = _conn()
         pedido = db.get_pedido(conn, id_)
@@ -91,7 +97,7 @@ def register(app):
 
     @app.route("/pedidos/<int:id_>/iniciar", methods=["POST"])
     @auth.login_required
-    @auth.perm_required('estoque')
+    @auth.permission_required('pedidos.atender')
     def pedido_iniciar(id_):
         conn = _conn()
         ok = db.pedido_iniciar_separacao(conn, id_)
@@ -104,7 +110,7 @@ def register(app):
 
     @app.route("/pedidos/<int:id_>/concluir", methods=["GET", "POST"])
     @auth.login_required
-    @auth.perm_required('estoque')
+    @auth.permission_required('pedidos.atender')
     def pedido_concluir(id_):
         conn = _conn()
         pedido = db.get_pedido(conn, id_)
@@ -124,22 +130,35 @@ def register(app):
                     "status_item":         item_status,
                     "quantidade_atendida": qty_atendida,
                     "motivo_falta":        motivo if item_status != PedidoItemStatus.ATENDIDO else None,
+                    "motivo_sem_estoque": request.form.get(f"origem_{item_id}", "").strip(),
                 })
-            status_final = db.confirmar_itens_pedido(conn, id_, confirmacoes)
+            try:
+                status_final = db.confirmar_itens_pedido(
+                    conn, id_, confirmacoes, usuario=session.get("nome", "Sistema"),
+                    chave=validar_operacao(),
+                    obra_id=_safe_int(request.form.get("obra_id"), None),
+                    funcionario_id=_safe_int(request.form.get("funcionario_id"), None))
+            except ValidationError as exc:
+                flash(str(exc), "error")
+            else:
+                conn.close()
+                flash(f"Pedido #{id_} concluído. {status_final}.", "success")
+                return redirect(url_for("pedido_detalhe", id_=id_))
+        if pedido['status'] not in ('Pendente', 'Em Separação'):
             conn.close()
-            flash(f"Pedido #{id_} concluído — {status_final}.", "success")
-            return redirect(url_for("pedido_detalhe", id_=id_))
+            flash('Este pedido já está encerrado. Consulte o histórico da entrega.', 'info')
+            return redirect(url_for('pedido_detalhe', id_=id_))
+        obras = db.get_obras(conn)
+        funcionarios = db.get_funcionarios(conn)
         conn.close()
-        return render_template("pedido_concluir.html", pedido=pedido)
+        return render_template("pedido_concluir.html", pedido=pedido, obras=obras, funcionarios=funcionarios)
 
     @app.route("/pedidos/<int:id_>/cancelar", methods=["POST"])
     @auth.login_required
-    @auth.perm_required('estoque')
+    @auth.permission_required('pedidos.atender')
     def pedido_cancelar(id_):
         conn = _conn()
-        pedido = db.get_pedido(conn, id_)
-        if pedido and pedido["status"] not in ("Concluído", "Concluído c/ Faltas", "Não Atendido"):
-            db.cancelar_pedido(conn, id_)
+        if db.cancelar_pedido(conn, id_):
             flash(f"Pedido #{id_} cancelado.", "warning")
         else:
             flash("Este pedido não pode ser cancelado.", "error")
@@ -147,7 +166,7 @@ def register(app):
         return redirect(url_for("pedidos"))
 
     @app.route("/pedidos/<int:id_>/excluir", methods=["POST"])
-    @auth.admin_required
+    @auth.permission_required('pedidos.excluir')
     def excluir_pedido(id_):
         conn = _conn()
         try:
@@ -156,13 +175,15 @@ def register(app):
                 db.delete_pedido(conn, id_)
                 _audit(conn, f"DELETE pedido id={id_}")
                 flash(f"Pedido #{id_} excluído.", "success")
+        except ValidationError as exc:
+            flash(str(exc), "error")
         finally:
             conn.close()
         return redirect(url_for("pedidos"))
 
     @app.route("/api/pedidos/buscar_item")
     @auth.login_required
-    @auth.perm_required('estoque')
+    @auth.permission_required('pedidos.operar')
     def api_buscar_item_pedido():
         """Retorna itens de estoque para autocomplete no formulário de pedido."""
         q = request.args.get("q", "").strip()

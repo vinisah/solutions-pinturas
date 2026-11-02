@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% block title %}Conferir pendência{% endblock %}
+{% block topbar_title %}Conferir pendência de ferramenta{% endblock %}
+{% block content %}
+<div class="ph"><div class="ph-body"><h1>Conferir pendência</h1><p>{{ item.label }}</p></div></div>
+<div class="form-card">
+  {% if mov %}
+  <p><strong>Retirada:</strong> {{ mov.data|data_br }} · {{ mov.destino }} · {{ mov.responsavel_nome or 'Responsável não registrado' }}</p>
+  <p><strong>Situação atual:</strong> {{ 'Com pendência de devolução' if mov.nao_devolvida else 'Sem pendência sinalizada' }}</p>
+  {% endif %}
+  <p>Esta marcação sinaliza uma pendência. Para registrar o recebimento da ferramenta, use a devolução em Movimentações.</p>
+  {% if request.method == 'POST' %}<p>Confira as mensagens. Se a retirada mudou, copie sua justificativa e {% if can_route('ferramenta_nao_devolvida') %}<a href="{{ url_for('ferramenta_nao_devolvida', id_=item.id) }}">reabra a conferência</a>{% endif %}.</p>{% endif %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="operacao_token" value="{{ operacao_token }}">
+    <input type="hidden" name="versao" value="{{ request.form.get('versao', versao) }}">
+    <label for="valor" class="form-label">Ação *</label>
+    {% set acao = request.form.get('valor', '0' if mov and mov.nao_devolvida else '1') %}
+    <select id="valor" name="valor" class="form-select mb-3" required>
+      <option value="1" {{ 'selected' if acao == '1' else '' }}>Registrar pendência de devolução</option>
+      <option value="0" {{ 'selected' if acao == '0' else '' }}>Remover sinalização de pendência</option>
+    </select>
+    <label for="justificativa" class="form-label">Justificativa *</label>
+    <textarea id="justificativa" name="justificativa" class="form-control" required maxlength="1000" rows="3">{{ request.form.get('justificativa', '') }}</textarea>
+    <div class="d-flex gap-2 mt-4">
+      <button type="submit" class="btn-ob">Confirmar alteração</button>
+      {% if can_route('ferramentas') %}<a href="{{ url_for('ferramentas', status='Em Uso') }}" class="btn-ob-outline">Cancelar</a>{% endif %}
+    </div>
+  </form>
+</div>
+{% endblock %}

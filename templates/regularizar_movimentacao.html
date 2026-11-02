@@ -1,0 +1,88 @@
+{% extends 'base.html' %}
+{% block title %}Conferir movimentação{% endblock %}
+{% block topbar_title %}Conferir movimentação{% endblock %}
+{% block content %}
+{% set mov = estado.mov %}
+<div class="ph"><div class="ph-body"><h1>Conferir movimentação</h1><p>Regularize um registro antigo após conferir a ferramenta e o histórico. A alteração ficará registrada com seu nome e motivo.</p></div></div>
+<div class="form-card" style="overflow-wrap:anywhere">
+  <h2 style="font-size:1.2rem">{{ mov.ferramenta_desc or 'Ferramenta sem identificação' }} · Movimento #{{ mov.id }}</h2>
+  <p>Situação registrada: <strong>{{ mov.status or 'Não informada' }}</strong><br>Saída registrada: {{ mov.data|data_br or 'Não informada' }}<br>Destino: {{ mov.destino or 'Não informado' }}<br>Responsável: {{ mov.responsavel_nome or 'Não informado' }}</p>
+  <p>{% if can_route('historico_movimentacoes') %}<a href="{{ url_for('historico_movimentacoes', lote=estado.lote_id) }}">Consultar histórico do lote</a>{% endif %}</p>
+  {% if estado.ferramenta %}<p>Cadastro atual: <strong>{{ estado.ferramenta.status }}</strong> · {{ estado.ferramenta.local or 'Local não informado' }}.</p>{% else %}<p role="status">A ferramenta não está cadastrada. A conferência pode encerrar ou corrigir o registro histórico, mas não criar uma retirada ativa.</p>{% endif %}
+  {% if estado.pendentes %}
+  <p role="status">Outras movimentações pendentes impedem liberar esta ferramenta:</p>
+  <ul>{% for outra in estado.pendentes %}<li>#{{ outra.id }} · {{ outra.status or 'Situação não informada' }} · {{ outra.destino or 'Destino não informado' }}{% if outra.status not in ['Ativa','Concluída','Corrigida'] %} · {% if can_route('regularizar_movimentacao') %}<a href="{{ url_for('regularizar_movimentacao', mov_id=outra.id) }}">Conferir este registro</a>{% endif %}{% endif %}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if estado.manutencoes or (estado.ferramenta and estado.ferramenta.status == 'Manutenção') %}<p role="status">Há manutenção a conferir. A regularização histórica não libera a ferramenta nem encerra a manutenção.</p>{% endif %}
+  {% if request.method == 'POST' %}<p>Seu preenchimento foi mantido. Se os registros mudaram, copie suas anotações e {% if can_route('regularizar_movimentacao') %}<a href="{{ url_for('regularizar_movimentacao', mov_id=mov.id) }}">reabra a conferência atualizada</a>{% endif %}.</p>{% endif %}
+  {% if pode_regularizar %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="operacao_token" value="{{ operacao_token }}">
+    <input type="hidden" name="versao" value="{{ request.form.get('versao', estado.versao) }}">
+    <label class="form-label" for="situacao">Situação confirmada *</label>
+    <select class="form-select mb-3" id="situacao" name="situacao" required>
+      <option value="">Selecione após conferir</option>
+      {% for valor,rotulo in [('Ativa','Continua em campo'),('Concluída','Já foi devolvida'),('Corrigida','A saída foi lançada por engano')] %}<option value="{{ valor }}" {{ 'selected' if request.form.get('situacao') == valor else '' }} {{ 'disabled' if valor == 'Ativa' and not estado.pode_disponibilizar else '' }}>{{ rotulo }}</option>{% endfor %}
+    </select>
+    <div id="dados-devolucao">
+    <label class="form-label" for="data-devolucao">Data real da devolução</label>
+    <input class="form-control" id="data-devolucao" name="data_devolucao" placeholder="dd/mm/aaaa" maxlength="10" value="{{ request.form.get('data_devolucao','') }}" aria-describedby="devolucao-ajuda">
+    <p id="devolucao-ajuda">Preencha somente se já foi devolvida. Não use a data de hoje para substituir uma data que não conhece.</p>
+    <label class="d-flex gap-2 mb-3"><input type="checkbox" name="sem_data" value="1" {{ 'checked' if request.form.get('sem_data') == '1' else '' }}>A devolução foi confirmada, mas sua data é desconhecida.</label>
+    <label class="form-label" for="recebido-por">Quem recebeu na devolução</label>
+    <input class="form-control" id="recebido-por" name="recebido_por" maxlength="200" value="{{ request.form.get('recebido_por','') }}" aria-describedby="recebido-ajuda">
+    <p id="recebido-ajuda">Opcional. Preencha somente se confirmou quem recebeu. Seu nome será registrado como autor desta conferência, sem presumir que recebeu a ferramenta.</p>
+    </div>
+    <div id="dados-em-campo">
+    <label class="form-label" for="responsavel">Quem está com a ferramenta</label>
+    <select class="form-select mb-3" id="responsavel" name="responsavel_id">
+      <option value="">Selecione somente se continua em campo</option>
+      {% for f in funcionarios %}<option value="{{ f.id }}" {{ 'selected' if request.form.get('responsavel_id','') == f.id|string else '' }}>{{ f.nome }}</option>{% endfor %}
+    </select>
+    </div>
+    {% if estado.pode_disponibilizar %}
+    <div id="dados-local">
+    <label class="form-label" for="local-confirmado">Local atual confirmado</label>
+    <input class="form-control" id="local-confirmado" name="local_confirmado" maxlength="200" value="{{ request.form.get('local_confirmado','') }}" aria-describedby="local-ajuda">
+    <p id="local-ajuda">Se continua em campo, informe onde está. Se foi devolvida ou a saída foi um engano, informe onde confirmou que está disponível. Quando houver outra pendência ou manutenção, o cadastro atual será preservado.</p>
+    </div>
+    {% endif %}
+    <label class="form-label" for="justificativa">Como a situação foi conferida e motivo da regularização *</label>
+    <textarea class="form-control mb-3" id="justificativa" name="justificativa" maxlength="1000" rows="4" required>{{ request.form.get('justificativa','') }}</textarea>
+    <label class="d-flex gap-2 mb-3"><input type="checkbox" name="confirmado" value="1" required {{ 'checked' if request.form.get('confirmado') == '1' else '' }}>Conferi a situação real e os registros relacionados. Confirmo as informações acima.</label>
+    <div class="d-flex gap-2 flex-wrap"><button type="submit" class="btn-ob">Registrar regularização</button>{% if can_route('movimentacoes') %}<a href="{{ url_for('movimentacoes',status='A conferir') }}" class="btn-ob-outline">Cancelar</a>{% endif %}</div>
+  </form>
+  {% endif %}
+</div>
+{% if pode_regularizar %}
+<script nonce="{{ csp_nonce }}">
+(() => {
+  const situacao = document.getElementById('situacao');
+  const semData = document.querySelector('[name="sem_data"]');
+  const retorno = document.getElementById('data-devolucao');
+  const alternar = (id, mostrar) => {
+    const grupo = document.getElementById(id);
+    if (!grupo) return;
+    grupo.hidden = !mostrar;
+    grupo.querySelectorAll('input,select').forEach(campo => { campo.disabled = !mostrar; });
+  };
+  const atualizar = () => {
+    const devolvida = situacao.value === 'Concluída';
+    const ativa = situacao.value === 'Ativa';
+    alternar('dados-devolucao', devolvida);
+    alternar('dados-em-campo', ativa);
+    alternar('dados-local', Boolean(situacao.value));
+    retorno.disabled = !devolvida || semData.checked;
+    retorno.required = devolvida && !semData.checked;
+    document.getElementById('responsavel').required = ativa;
+    const local = document.getElementById('local-confirmado');
+    if (local) local.required = Boolean(situacao.value);
+  };
+  situacao.addEventListener('change', atualizar);
+  semData.addEventListener('change', atualizar);
+  atualizar();
+})();
+</script>
+{% endif %}
+{% endblock %}

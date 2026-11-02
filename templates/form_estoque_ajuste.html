@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Ajustar saldo{% endblock %}
+{% block topbar_title %}Ajustar saldo{% endblock %}
+{% block content %}
+<div class="ph"><h1>Ajustar saldo · {{ item.produto }}</h1>
+  <p>Use após a conferência física. Para compras e entregas, registre uma entrada ou saída.</p>
+</div>
+<div class="form-card">
+  <p>Saldo atual: <strong>{{ item.quantidade|numero_br }} {{ item.unidade }}</strong></p>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="operacao_token" value="{{ operacao_token }}">
+    <input type="hidden" name="versao" value="{{ request.form.get('versao', item.versao) }}">
+    <div class="mb-3">
+      <label class="form-label" for="saldo-contado">Quantidade encontrada na conferência ({{ item.unidade }})</label>
+      <input id="saldo-contado" type="number" name="quantidade" step="0.01" min="0" max="1000000"
+             class="form-control" required value="{{ request.form.get('quantidade', '') }}">
+    </div>
+    <div class="mb-3">
+      <label class="form-label" for="motivo-ajuste">Motivo do ajuste</label>
+      <textarea id="motivo-ajuste" name="motivo" class="form-control" rows="3" minlength="5" maxlength="500"
+                placeholder="Ex.: diferença encontrada no inventário de hoje" required>{{ request.form.get('motivo', '') }}</textarea>
+    </div>
+    <p>O histórico guardará o saldo anterior, o novo saldo e seu nome.</p>
+    <button type="submit" class="btn-ob">Confirmar ajuste</button>
+    {% if can_route('estoque_historico') %}<a class="btn-ob-outline" href="{{ url_for('estoque_historico', id_=item.id) }}">Cancelar</a>{% endif %}
+    {% if request.method == 'POST' %}
+    <p class="mt-3">{% if can_route('estoque_ajuste') %}<a href="{{ url_for('estoque_ajuste', id_=item.id) }}">Reabrir com os dados atuais</a>{% endif %} · confira o saldo novamente antes de tentar outro ajuste.</p>
+    {% endif %}
+  </form>
+</div>
+{% endblock %}

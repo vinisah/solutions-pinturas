@@ -2,6 +2,8 @@
 {% block title %}Movimentações{% endblock %}
 {% block topbar_title %}Movimentações de Ferramentas{% endblock %}
 {% block content %}
+{% set pode_movimentar = current_user.role == 'admin' or can('movimentacoes.operar') %}
+{% set pode_documentos = current_user.role == 'admin' or can('relatorios.ver') %}
 
 <div class="ph">
   <div class="ph-body">
@@ -12,101 +14,58 @@
 </div>
 
 <!-- Toolbar -->
-<div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap">
+<div class="movements-toolbar">
   <div class="tab-filters">
-    <a href="{{ url_for('movimentacoes') }}" class="tab-btn {{ 'active' if not filtro_status }}">Todas</a>
-    <a href="{{ url_for('movimentacoes', status='Ativa') }}" class="tab-btn {{ 'active' if filtro_status=='Ativa' }}">Ativas</a>
-    <a href="{{ url_for('movimentacoes', status='Concluída') }}" class="tab-btn {{ 'active' if filtro_status=='Concluída' }}">Concluídas</a>
+    {% if can_route('movimentacoes') %}<a href="{{ url_for('movimentacoes', status='Ativa', filtro=filtro) }}" class="tab-btn {{ 'active' if filtro_status=='Ativa' }}">Ativas</a>{% endif %}
+    {% if can_route('movimentacoes') %}<a href="{{ url_for('movimentacoes', status='Concluída', filtro=filtro) }}" class="tab-btn {{ 'active' if filtro_status=='Concluída' }}">Concluídas</a>{% endif %}
+    {% if can_route('movimentacoes') %}<a href="{{ url_for('movimentacoes', status='A conferir', filtro=filtro) }}" class="tab-btn {{ 'active' if filtro_status=='A conferir' }}">A conferir</a>{% endif %}
   </div>
-  <div style="flex:1"></div>
-  <a href="{{ url_for('ferramentas', status='Em Uso') }}" class="btn-ob-outline" title="Ver ferramentas atualmente em uso">
+  <form action="{{ url_for('movimentacoes') }}" method="get" class="movements-search" role="search">
+    <input type="hidden" name="status" value="{{ filtro_status }}">
+    <input type="search" name="filtro" value="{{ filtro }}" class="form-control form-control-sm"
+           placeholder="Buscar ferramenta por nome ou número" aria-label="Buscar ferramenta por nome ou número"
+           list="ferramentas-movimentacoes" aria-describedby="busca-orientacao">
+    <datalist id="ferramentas-movimentacoes">
+      {% for ferramenta in ferramentas_busca %}<option value="{{ ferramenta }}"></option>{% endfor %}
+    </datalist>
+    <button type="submit" class="btn-ob-outline btn-ob-sm" title="Buscar ferramenta" aria-label="Buscar ferramenta"><i class="fa fa-search"></i></button>
+    {% if filtro %}
+    {% if can_route('movimentacoes') %}<a href="{{ url_for('movimentacoes', status=filtro_status) }}" class="btn-ob-outline btn-ob-sm" title="Limpar busca" aria-label="Limpar busca"><i class="fa fa-times"></i></a>{% endif %}
+    {% endif %}
+  </form>
+  <div class="movements-toolbar-actions">
+  {% if can_route('historico_movimentacoes') %}<a href="{{ url_for('historico_movimentacoes') }}" class="btn-ob-outline">Histórico de alterações</a>{% endif %}
+  {% if can_route('ferramentas') %}<a href="{{ url_for('ferramentas', status='Em Uso') }}" class="btn-ob-outline" title="Ver ferramentas atualmente em uso">
     <i class="fa fa-clipboard-list"></i> Ferramentas em Uso
-  </a>
-  <a href="{{ url_for('exportar_movimentacoes') }}" class="btn-ob-outline" title="Exportar CSV">
+  </a>{% endif %}
+  {% if pode_movimentar %}
+  {% if can_route('exportar_movimentacoes') %}<a href="{{ url_for('exportar_movimentacoes') }}" class="btn-ob-outline" title="Exportar CSV">
     <i class="fa fa-download"></i> Exportar
-  </a>
-  <a href="{{ url_for('nova_movimentacao') }}" class="btn-ob">
+  </a>{% endif %}
+  {% if can_route('nova_movimentacao') %}<a href="{{ url_for('nova_movimentacao') }}" class="btn-ob">
     <i class="fa fa-plus"></i> Nova Movimentação
-  </a>
-</div>
-
-<div class="tcard">
-  <div style="overflow-x:auto">
-    <table class="tbl">
-      <thead>
-        <tr>
-          <th scope="col">#</th>
-          <th scope="col">Ferramentas</th>
-          <th scope="col">Destino</th>
-          <th scope="col">Responsável</th>
-          <th scope="col">Data</th>
-          <th scope="col">Status</th>
-          <th scope="col">Documento</th>
-          <th scope="col">Ações</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for lt in lotes %}
-        {% set doc_id = lt.mov_ids | select('in', docs) | first %}
-        <tr>
-          <td><span class="code">MOV-{{ '%03d'|format(lt.primeiro_id) }}</span></td>
-          <td style="color:var(--gray-900)">
-            {% for it in lt.itens %}
-            <div style="display:flex;align-items:center;gap:6px;{% if not loop.last %}margin-bottom:3px{% endif %}">
-              <i class="fa fa-circle" style="font-size:7px;color:{{ 'var(--green)' if it.status!='Ativa' else ('#CC2E26' if it.nao_devolvida else 'var(--amber)') }}"></i>
-              <span style="font-weight:600">{{ it.ferramenta_desc }}</span>
-              {% if it.status != 'Ativa' %}<span style="font-size:10px;color:var(--green)">devolvida</span>
-              {% elif it.nao_devolvida %}<span style="font-size:10px;color:#CC2E26;font-weight:700">não devolvida</span>{% endif %}
-            </div>
-            {% endfor %}
-          </td>
-          <td style="font-weight:600;color:var(--blue)">
-            <i class="fa fa-arrow-right me-1" style="color:var(--amber)"></i>{{ lt.destino }}
-          </td>
-          <td>{{ lt.responsavel_nome or '—' }}</td>
-          <td class="text-muted">{{ lt.data }}</td>
-          <td>
-            <span class="bs {{ 'bs-emuso' if lt.status=='Ativa' else 'bs-concluida' }}">{{ lt.status }}</span>
-            <div style="font-size:10px;color:var(--gray-400);margin-top:2px">{{ lt.em_campo }}/{{ lt.total }} em campo</div>
-          </td>
-          <td>
-            {% if doc_id %}
-            <a href="{{ url_for('documento_retirada', mov_id=doc_id) }}" class="tbl-action" title="Ver documento RET">
-              <i class="fa fa-file-signature"></i>
-            </a>
-            {% else %}
-            <span class="text-muted" style="font-size:11px">—</span>
-            {% endif %}
-          </td>
-          <td>
-            {% if lt.status == 'Ativa' and (current_user.role == 'admin' or current_user.permissions.movimentacoes) %}
-            <div class="d-flex gap-1 flex-wrap">
-              <a href="{{ url_for('devolver_lote', lote_id=lt.lote_id) }}" class="btn-ob-outline btn-ob-sm" title="Devolver / conferir">
-                <i class="fa fa-rotate-left"></i> Devolver
-              </a>
-              <a href="{{ url_for('editar_lote', lote_id=lt.lote_id) }}" class="btn-ob-outline btn-ob-sm" title="Editar: incluir ou corrigir ferramentas">
-                <i class="fa fa-pen"></i> Editar
-              </a>
-            </div>
-            {% endif %}
-          </td>
-        </tr>
-        {% else %}
-        <tr>
-          <td colspan="8">
-            <div class="empty-state">
-              <i class="fa fa-arrows-left-right"></i>
-              <p>Nenhuma movimentação registrada.</p>
-              <a href="{{ url_for('nova_movimentacao') }}" class="btn-ob" style="margin-top:14px">
-                <i class="fa fa-plus"></i> Nova Movimentação
-              </a>
-            </div>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+  </a>{% endif %}
+  {% endif %}
   </div>
 </div>
 
+<p id="busca-orientacao" class="text-muted" style="font-size:12px">
+  {% if filtro_status == 'Ativa' %}Ativas: os grupos e as quantidades mostram somente ferramentas ainda em campo. Consulte as devolvidas no histórico da retirada.
+  {% elif filtro_status == 'A conferir' %}A conferir: lotes com situações desconhecidas. Nenhuma devolução é presumida.
+  {% else %}Concluídas: lotes com todas as ferramentas devolvidas.{% endif %}
+  Busque pelo nome ou número da ferramenta.{% if filtro_status != 'Ativa' %} O lote completo aparece para consulta.{% endif %}
+</p>
+{% if filtro %}
+<p role="status"><strong>{{ lotes|length }}</strong> lote(s) nesta página para “{{ filtro }}”. As ferramentas correspondentes estão destacadas.</p>
+{% endif %}
+
+{% include 'movimentacoes_cartoes.html' %}
+
+<nav aria-label="Páginas de movimentações" class="d-flex gap-2 mt-3 flex-wrap">
+  {% if antes %}{% if can_route('movimentacoes') %}<a class="btn-ob-outline" href="{{ url_for('movimentacoes', status=filtro_status, filtro=filtro) }}">Voltar às mais recentes</a>{% endif %}{% endif %}
+  {% if proximo %}{% if can_route('movimentacoes') %}<a class="btn-ob-outline" href="{{ url_for('movimentacoes', status=filtro_status, filtro=filtro, antes=proximo) }}">Próximas retiradas</a>{% endif %}{% endif %}
+  <span class="text-muted">Até 50 retiradas completas por página. A busca considera todo o histórico.</span>
+</nav>
 {% endblock %}
+
+{% block extra_js %}{% include 'movimentacoes_grupos_js.html' %}{% endblock %}

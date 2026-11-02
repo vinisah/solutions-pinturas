@@ -10,74 +10,94 @@
 <div class="form-card">
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if acao == 'Nova' %}
+    <input type="hidden" name="operacao_token" value="{{ operacao_token }}">
+    {% else %}
+    <input type="hidden" name="versao" value="{{ request.form.get('versao', item.versao) }}">
+    {% if request.method == 'POST' %}<p>Confira as mensagens. Se o cadastro mudou, copie suas anotações e {% if can_route('editar_obra') %}<a href="{{ url_for('editar_obra', id_=item.id) }}">reabra os dados atuais</a>{% endif %}.</p>{% endif %}
+    {% endif %}
     <div class="row g-3">
+      <div class="ui-form-section"><h2>Dados da obra</h2></div>
+
       <div class="col-md-8">
-        <label class="form-label">Nome da Obra *</label>
-        <input type="text" name="nome" class="form-control" placeholder="Ex: Residência João Silva"
-               value="{{ item.nome if item else '' }}" required>
+        <label class="form-label" for="input-nome">Nome da Obra *</label>
+        <input id="input-nome" type="text" name="nome" class="form-control" placeholder="Ex: Residência João Silva"
+               value="{{ item.nome if item else '' }}" maxlength="200" required>
       </div>
       <div class="col-md-4">
-        <label class="form-label">Status</label>
-        <select name="status" class="form-select">
+        <label class="form-label" for="input-status">Status</label>
+        <select id="input-status" name="status" class="form-select">
           {% for s in ['Orçamento','Em Andamento','Concluída','Cancelada'] %}
           <option {{ 'selected' if item and item.status == s else '' }}>{{ s }}</option>
           {% endfor %}
         </select>
       </div>
       <div class="col-md-3">
-        <label class="form-label">Cliente cadastrado</label>
+        <label class="form-label" for="sel-cliente">Cliente cadastrado</label>
         <select name="cliente_id" id="sel-cliente" class="form-select">
-          <option value="">— avulso —</option>
+          <option value="">Avulso</option>
           {% for c in clientes %}
+          {% if c.ativo or (item and item.cliente_id|string == c.id|string) %}
           <option value="{{ c.id }}" data-nome="{{ c.nome }}"
-                  {{ 'selected' if item and item.cliente_id == c.id }}>{{ c.nome }}</option>
+                  {{ 'selected' if item and item.cliente_id|string == c.id|string }}>{{ c.nome }}{{ ' (inativo)' if not c.ativo else '' }}</option>
+          {% endif %}
           {% endfor %}
+          {% if item and item.cliente_id and item.cliente_id|string not in clientes|map(attribute='id')|map('string')|list %}
+          <option value="{{ item.cliente_id }}" selected>Cliente não encontrado · confira o vínculo</option>
+          {% endif %}
         </select>
       </div>
       <div class="col-md-3">
-        <label class="form-label">Cliente (nome) *</label>
+        <label class="form-label" for="txt-cliente">Cliente (nome) *</label>
         <input type="text" name="cliente" id="txt-cliente" class="form-control" placeholder="Nome do cliente"
-               value="{{ item.cliente if item else '' }}" required>
+               value="{{ item.cliente if item else '' }}" maxlength="200" required>
       </div>
       <div class="col-md-6">
-        <label class="form-label">Valor (R$)</label>
-        <input type="number" name="valor" class="form-control" step="0.01" min="0"
-               value="{{ item.valor if item else '' }}">
+        {% if can('obras.financeiro') %}<label class="form-label" for="input-valor">Valor (R$)</label>
+        <input id="input-valor" type="text" inputmode="decimal" name="valor" class="form-control" placeholder="Ex.: 1.234,56"
+               value="{{ request.form.get('valor', item.get('valor', 0)|numero_br if item else '') }}">{% endif %}
       </div>
+      <div class="ui-form-section"><h2>Local e planejamento</h2></div>
       <div class="col-12">
-        <label class="form-label">Endereço</label>
-        <input type="text" name="endereco" class="form-control" placeholder="Rua, número, bairro, cidade"
-               value="{{ item.endereco if item else '' }}">
+        <label class="form-label" for="input-endereco">Endereço</label>
+        <input id="input-endereco" type="text" name="endereco" class="form-control" placeholder="Rua, número, bairro, cidade"
+               value="{{ item.endereco if item else '' }}" maxlength="500">
       </div>
       <div class="col-md-4">
-        <label class="form-label">Data de Início</label>
-        <input type="date" name="data_inicio" class="form-control" value="{{ item.data_inicio if item else '' }}">
+        <label class="form-label" for="input-data-inicio">Data de Início</label>
+        <input id="input-data-inicio" type="date" name="data_inicio" class="form-control" value="{{ item.data_inicio if item else '' }}">
       </div>
       <div class="col-md-4">
-        <label class="form-label">Previsão de Término</label>
-        <input type="date" name="data_fim" class="form-control" value="{{ item.data_fim if item else '' }}">
+        <label class="form-label" for="input-data-fim">Previsão de Término</label>
+        <input id="input-data-fim" type="date" name="data_fim" class="form-control" value="{{ item.data_fim if item else '' }}">
       </div>
       <div class="col-md-2">
-        <label class="form-label">Equipe cadastrada</label>
+        <label class="form-label" for="sel-equipe">Equipe cadastrada</label>
         <select name="equipe_id" id="sel-equipe" class="form-select">
-          <option value="">—</option>
+          <option value="">Não informado</option>
           {% for e in equipes %}
+          {% if e.ativo or (item and item.equipe_id|string == e.id|string) %}
           <option value="{{ e.id }}" data-nome="{{ e.nome }}"
-                  {{ 'selected' if item and item.equipe_id == e.id }}>{{ e.nome }}</option>
+                  {{ 'selected' if item and item.equipe_id|string == e.id|string }}>{{ e.nome }}{{ ' (inativa)' if not e.ativo else '' }}</option>
+          {% endif %}
           {% endfor %}
+          {% if item and item.equipe_id and item.equipe_id|string not in equipes|map(attribute='id')|map('string')|list %}
+          <option value="{{ item.equipe_id }}" selected>Equipe não encontrada · confira o vínculo</option>
+          {% endif %}
         </select>
       </div>
       <div class="col-md-2">
-        <label class="form-label">Equipe (texto)</label>
+        <label class="form-label" for="txt-equipe">Equipe (texto)</label>
         <input type="text" name="equipe" id="txt-equipe" class="form-control" placeholder="Nomes ou função"
-               value="{{ item.equipe if item else '' }}" list="equipe-list">
+               value="{{ item.equipe if item else '' }}" maxlength="500" list="equipe-list">
         <datalist id="equipe-list">
           {% for f in funcionarios %}{% if f.status == 'Ativo' %}<option value="{{ f.nome }}">{% endif %}{% endfor %}
         </datalist>
       </div>
+      <div class="ui-form-section"><h2>Informações complementares</h2></div>
       <div class="col-12">
-        <label class="form-label">Observações</label>
-        <textarea name="observacoes" class="form-control" rows="3"
+        <label class="form-label" for="input-observacoes">Observações</label>
+        <textarea id="input-observacoes" name="observacoes" class="form-control" rows="3" maxlength="3000"
                   placeholder="Detalhes, materiais, instruções...">{{ item.observacoes if item else '' }}</textarea>
       </div>
     </div>
@@ -85,7 +105,7 @@
   </form>
 </div>
 <script nonce="{{ csp_nonce }}">
-// Ao escolher cadastro, preenche o campo texto (snapshot) — ainda editável.
+// Ao escolher cadastro, preenche o campo texto (snapshot) · ainda editável.
 (function () {
   function liga(selId, txtId) {
     var sel = document.getElementById(selId), txt = document.getElementById(txtId);

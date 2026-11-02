@@ -1,4 +1,5 @@
 """Estoque separado em materiais, EPI e Uniformes."""
+from tests.forms import post_form
 import datetime
 
 import pytest
@@ -126,13 +127,13 @@ class TestRotasSeparadas:
         fid = _funcionario(conn, "FUNC ROTA UNIFORME")
         conn.close()
 
-        recusada = client.post(f"/estoque/{iid}/saida", data={
+        recusada = post_form(client, f"/estoque/{iid}/saida", data={
             "csrf_token": csrf_token, "quantidade": "1", "funcionario_id": "",
         })
         assert recusada.status_code == 200
         assert "Selecione o funcionário".encode("utf-8") in recusada.data
 
-        aceita = client.post(f"/estoque/{iid}/saida", data={
+        aceita = post_form(client, f"/estoque/{iid}/saida", data={
             "csrf_token": csrf_token, "quantidade": "1", "funcionario_id": str(fid),
         })
         assert aceita.status_code == 302

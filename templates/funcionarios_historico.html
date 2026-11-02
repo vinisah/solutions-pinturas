@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% block title %}Histórico de funcionários{% endblock %}
+{% block topbar_title %}Histórico de funcionários{% endblock %}
+{% block content %}
+<div class="ph"><div class="ph-body"><h1>Histórico de funcionários</h1><p>Alterações registradas a partir da implantação deste histórico. Cadastros anteriores não recebem eventos retroativos.</p></div></div>
+<p>{% if can_route('funcionarios') %}<a href="{{ url_for('funcionarios') }}">Funcionários</a>{% endif %} · {% if can_route('historico_funcionarios') %}<a href="{{ url_for('historico_funcionarios') }}">Registros mais recentes</a>{% endif %}</p>
+{% set campos = [('nome','Nome'),('funcao','Função'),('telefone','Telefone'),('email','E-mail'),('status','Situação'),('data_admissao','Admissão'),('observacoes','Observações'),('excluido_em','Retirada da operação'),('reter_ate','Retenção até')] %}
+{% for item in itens %}
+<article class="form-card mb-3" style="overflow-wrap:anywhere">
+<h2 style="font-size:1.1rem">{{ item.acao }} · Funcionário #{{ item.funcionario_id }}</h2>
+<p>{{ item.usuario }} · {{ item.criado_em|data_hora_br }}</p>
+{% if item.motivo %}<p><strong>Motivo:</strong> {{ item.motivo }}</p>{% endif %}
+{% for campo, rotulo in campos %}
+{% if (item.antes.get(campo) or '') != (item.depois.get(campo) or '') %}
+<div style="margin-bottom:12px;white-space:pre-wrap"><strong>{{ rotulo }}</strong><br>Antes: {% if campo in ['data_admissao','reter_ate'] %}{{ item.antes.get(campo)|data_br or 'Não informado' }}{% elif campo == 'excluido_em' %}{{ item.antes.get(campo)|data_hora_br or 'Não informado' }}{% else %}{{ item.antes.get(campo) or 'Não informado' }}{% endif %}<br>Depois: {% if campo in ['data_admissao','reter_ate'] %}{{ item.depois.get(campo)|data_br or 'Não informado' }}{% elif campo == 'excluido_em' %}{{ item.depois.get(campo)|data_hora_br or 'Não informado' }}{% else %}{{ item.depois.get(campo) or 'Não informado' }}{% endif %}</div>
+{% endif %}
+{% endfor %}
+</article>
+{% else %}<div class="form-card">Nenhuma alteração registrada neste histórico.</div>{% endfor %}
+{% if mais %}<p>{% if can_route('historico_funcionarios') %}<a href="{{ url_for('historico_funcionarios',antes=itens[-1].id) }}">Próxima página</a>{% endif %}</p>{% endif %}
+{% endblock %}

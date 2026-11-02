@@ -27,13 +27,13 @@
         <tr>
           <td><strong>{{ f.funcionario_nome }}</strong>
             {% if f.excluido_em %}<div style="margin-top:4px"><span class="bs bs-inativo">Desligado</span>
-              <span style="font-size:.75rem;color:var(--gray-400)">Retenção até {{ f.reter_ate }}</span></div>{% endif %}
+              <span style="font-size:.75rem;color:var(--gray-400)">Retenção até {{ f.reter_ate|data_br }}</span></div>{% endif %}
           </td>
-          <td>{{ f.funcao or '—' }}</td>
+          <td>{{ f.funcao or 'Não informado' }}</td>
           <td>{{ f.n_entregas }}</td>
-          <td style="font-size:.8rem;color:var(--gray-400)">{{ f.ultima[:16].replace('T',' ') if f.ultima else '—' }}</td>
+          <td style="font-size:.8rem;color:var(--gray-400)">{{ f.ultima|data_hora_br or 'Não informado' }}</td>
           <td class="text-end">
-            <a href="{{ url_for('epi_ficha', funcionario_id=f.funcionario_id) }}" class="btn-ob-outline">Ver ficha</a>
+            {% if can_route('epi_ficha') %}<a href="{{ url_for('epi_ficha', funcionario_id=f.funcionario_id) }}" class="btn-ob-outline">Ver ficha</a>{% endif %}
           </td>
         </tr>
         {% else %}

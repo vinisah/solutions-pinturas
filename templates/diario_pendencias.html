@@ -8,7 +8,7 @@
 </div>
 
 <div class="d-flex gap-2 mb-3">
-  <a href="{{ url_for('diarios') }}" class="btn-ob-outline"><i class="fa fa-arrow-left me-1"></i>Diários</a>
+  {% if can_route('diarios') %}<a href="{{ url_for('diarios') }}" class="btn-ob-outline"><i class="fa fa-arrow-left me-1"></i>Diários</a>{% endif %}
   <form method="get" class="d-flex gap-1 ms-auto">
     <select name="obra" class="form-select form-select-sm" style="max-width:240px">
       <option value="">Todas as obras</option>
@@ -39,11 +39,11 @@
         <tr>
           <td>{{ p.diario_data | data_br }}</td>
           <td>{{ p.obra_nome }}</td>
-          <td><a href="{{ url_for('diario_detalhe', id_=p.diario_id) }}"><span class="code">{{ p.diario_numero }}</span></a></td>
+          <td>{% if can_route('diario_detalhe') %}<a href="{{ url_for('diario_detalhe', id_=p.diario_id) }}"><span class="code">{{ p.diario_numero }}</span></a>{% endif %}</td>
           <td>{{ p.tipo }}</td>
           <td>{{ p.descricao }}</td>
-          <td>{{ p.responsavel_solucao or '—' }}</td>
-          <td>{{ p.prazo | data_br if p.prazo else '—' }}</td>
+          <td>{{ p.responsavel_solucao or 'Não informado' }}</td>
+          <td>{{ p.prazo | data_br if p.prazo else 'Não informado' }}</td>
           <td>{{ p.status }}</td>
         </tr>
         {% else %}

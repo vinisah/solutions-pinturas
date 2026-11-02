@@ -1,0 +1,30 @@
+{% import 'macros/_ui.html' as ui %}
+<div id="tool-results" data-selected="{{ detalhe.item.id if detalhe else '' }}" data-explicit="{{ '1' if selecao_explicita else '0' }}" data-filter="{{ status_filtro }}" data-query="{{ filtro }}">
+  <div class="tool-result-count" role="status" aria-live="polite"><span><strong>{{ items|length }}</strong> de {{ total }} ferramentas · {{ grupos|length }} categorias</span><span>{{ status_filtro or 'Todas as situações' }}</span></div>
+  <div class="tool-workspace">
+    <div class="tool-groups" aria-label="Ferramentas por categoria">
+      {% for grupo in grupos %}
+      {% set aberto = (detalhe and detalhe.item in grupo.itens) or (not detalhe and loop.first) %}
+      <details class="tool-group" data-category="{{ grupo.nome }}" {% if aberto %}open{% endif %}>
+        <summary><span class="tool-group-mark" aria-hidden="true"></span><strong>{{ grupo.nome }}</strong><span class="tool-group-count">{{ grupo.itens|length }}{% if grupo.itens|length != grupo.total %} de {{ grupo.total }}{% endif %}</span></summary>
+        <div class="tool-group-items">
+          {% for f in grupo.itens %}
+          {% if can_route('ferramentas') %}<a class="tool-row{% if detalhe and detalhe.item.id==f.id %} is-selected{% endif %}" href="{{ url_for('ferramentas', ferramenta=f.id, filtro=filtro, status=status_filtro) }}" data-tool-id="{{ f.id }}" {% if detalhe and detalhe.item.id==f.id %}aria-current="true"{% endif %}>
+            <span class="tool-row-main"><strong>{{ f.label }}</strong><small>{{ f.local or 'Local não informado' }}</small>{% if f.id in pendencias %}<span class="tool-pending">Devolução pendente</span>{% endif %}</span>
+            {{ ui.status_ferramenta(f.status) }}
+          </a>{% endif %}
+          {% endfor %}
+        </div>
+        {% if grupo.itens|length > 4 %}<button type="button" class="tool-show-more" data-tool-more hidden>Ver mais {{ grupo.itens|length - 4 }} ferramentas</button>{% endif %}
+      </details>
+      {% else %}
+      <div class="tool-empty"><i class="fa fa-magnifying-glass" aria-hidden="true"></i><h2>Nenhuma ferramenta encontrada</h2><p>{% if total %}Altere a busca ou a situação selecionada.{% else %}Cadastre a primeira ferramenta para começar.{% endif %}</p></div>
+      {% endfor %}
+    </div>
+    {% if detalhe %}
+      {% include 'partials/ferramenta_detalhe.html' %}
+    {% else %}
+      <aside class="tool-detail-placeholder">{% if selecao_explicita %}A ferramenta selecionada não está nesta busca.{% else %}Selecione uma ferramenta para consultar o local, o histórico e as ações.{% endif %}</aside>
+    {% endif %}
+  </div>
+</div>

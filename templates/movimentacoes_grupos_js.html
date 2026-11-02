@@ -1,0 +1,50 @@
+<script nonce="{{ csp_nonce }}">
+(function () {
+  document.querySelectorAll('[data-mov-lot]').forEach(function (card) {
+    var groups = Array.from(card.querySelectorAll('.mov-group'));
+    var buttons = Array.from(card.querySelectorAll('[data-mov-target]'));
+    var allButton = card.querySelector('[data-mov-all]');
+    var allLabel = allButton.textContent;
+    function sync() {
+      buttons.forEach(function (button) {
+        button.setAttribute('aria-expanded', String(document.getElementById(button.dataset.movTarget).open));
+      });
+      var allOpen = groups.length > 0 && groups.every(function (group) { return group.open; });
+      allButton.textContent = allOpen ? 'Recolher ferramentas' : allLabel;
+      allButton.setAttribute('aria-expanded', String(allOpen));
+    }
+    buttons.forEach(function (button) {
+      button.addEventListener('click', function () {
+        var target = document.getElementById(button.dataset.movTarget);
+        var willOpen = !target.open;
+        groups.forEach(function (group) { group.open = group === target && willOpen; });
+        sync();
+      });
+    });
+    allButton.addEventListener('click', function () {
+      var willOpen = groups.some(function (group) { return !group.open; });
+      groups.forEach(function (group) { group.open = willOpen; });
+      sync();
+    });
+    var pendingButton = card.querySelector('[data-mov-pending]');
+    if (pendingButton) pendingButton.addEventListener('click', function () {
+      groups.forEach(function (group) { group.open = group.dataset.pending === 'true'; });
+      sync();
+    });
+    card.classList.add('mov-enhanced');
+    card.querySelector('.mov-group-tabs').hidden = false;
+    card.querySelector('.mov-display-actions').hidden = false;
+    groups.forEach(function (group) { group.addEventListener('toggle', sync); });
+    sync();
+  });
+  var printState;
+  window.addEventListener('beforeprint', function () {
+    printState = Array.from(document.querySelectorAll('.mov-group')).map(function (group) {
+      var state = [group, group.open]; group.open = true; return state;
+    });
+  });
+  window.addEventListener('afterprint', function () {
+    (printState || []).forEach(function (state) { state[0].open = state[1]; });
+  });
+})();
+</script>

@@ -1,0 +1,78 @@
+{% import "macros/_ui.html" as ui %}
+{% set is_admin = can('estoque.financeiro') %}
+{% set pode_editar = is_admin or can('estoque.operar') %}
+<div id="stock-results" data-query="{{ filtro }}" data-situation="{{ situacao }}" data-counts="{{ contagens|tojson|forceescape }}">
+  <div class="stock-result-summary" role="status" aria-live="polite" aria-atomic="true">
+    <p><strong>{{ items|length }}</strong> de {{ total }} itens nesta seção{% if filtro %} · Busca: “{{ filtro }}”{% endif %} · {{ dict(situacoes)[situacao] }}</p>
+    {% if aproximada %}<p class="stock-approximation"><i class="fa fa-magnifying-glass" aria-hidden="true"></i>Busca aproximada para “{{ filtro }}”. Confira os itens encontrados.</p>{% endif %}
+  </div>
+  {% if is_admin %}
+  <div class="kpi-row stock-value">
+    <div class="kpi-card">
+      <div class="kpi-label">Valor conhecido dos itens exibidos</div>
+      <div class="kpi-value">{{ valor_total|brl }}</div>
+      {% if custos_pendentes %}<p>{{ custos_pendentes }} item(ns) com valor a conferir, fora deste total.</p>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+  <div class="tcard stock-table">
+    <div class="tcard-header">
+      <div class="tcard-title">{{ titulo }}</div>
+      {% if filtro or situacao %}<a href="{{ url_for(endpoint_lista) }}" data-stock-clear class="stock-clear">Limpar busca e filtros</a>{% endif %}
+    </div>
+    <div class="table-responsive">
+    <table class="table mb-0" data-ui-records data-ui-primary="0" data-ui-subtitle="1" data-ui-meta="2" data-ui-submeta="3" data-ui-quantity data-ui-status="{{ 6 if is_admin else 4 }}">
+      <thead>
+        <tr>
+          <th scope="col">Produto</th>
+          {% if tipo_item == 'EPI' %}<th scope="col">CA</th>
+          {% elif tipo_item == 'Uniforme' %}<th scope="col">Tamanho</th>
+          {% else %}<th scope="col">Categoria</th>{% endif %}
+          <th scope="col">Qtd</th><th scope="col">Mín.</th>
+          {% if is_admin %}<th scope="col">Preço Unit.</th><th scope="col">Total</th>{% endif %}
+          <th scope="col">Status</th><th scope="col">Ações</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for i in items %}
+        {% set qtd=i.quantidade_exibida %}{% set minq=i.minimo_exibido %}{% set critico=i.critico %}
+        <tr data-stock-id="{{ i.id }}">
+          <td><strong><a href="{{ url_for('estoque_item',id_=i.id) }}">{{ i.produto }}</a></strong>
+            {% if i.marca or i.modelo or i.codigo_interno %}<div style="font-size:.78rem;color:var(--gray-500)">{{ i.marca }}{% if i.modelo %} · {{ i.modelo }}{% endif %}{% if i.codigo_interno %} · {{ i.codigo_interno }}{% endif %}</div>{% endif %}
+            {% if i.localizacao %}<div style="font-size:.78rem;color:var(--gray-500)">Local: {{ i.localizacao }}</div>{% endif %}
+            {% if i.foto_arquivo %}<a href="{{ url_for('estoque_item',id_=i.id) }}" aria-label="Abrir ficha de {{ i.produto }}"><img src="{{ url_for('estoque_foto',id_=i.id) }}" alt="Foto de {{ i.produto }}" loading="lazy" style="width:76px;height:76px;object-fit:contain;border-radius:8px;margin-top:10px;background:#fff"></a>{% endif %}
+          </td>
+          {% if tipo_item == 'EPI' %}<td><span class="code">{{ i.ca }}</span></td>
+          {% elif tipo_item == 'Uniforme' %}<td><span class="bs">{{ i.tamanho }}</span></td>
+          {% else %}<td>{{ i.categoria or 'Não informado' }}</td>{% endif %}
+          <td><span class="{% if critico %}text-danger fw-bold{% endif %}">{{ qtd|numero_br }} {{ i.unidade }}</span></td>
+          <td>{{ minq|numero_br }}</td>
+          {% if is_admin %}
+          <td>{{ i.preco_conferido|brl if i.preco_conferido is not none else 'A conferir' }}</td>
+          <td>{{ i.total_conferido|brl if i.total_conferido is not none else 'A conferir' }}</td>
+          {% endif %}
+          <td>
+            {% if critico %}<span class="bs bs-critico">Crítico</span>{% else %}<span class="bs bs-ok">OK</span>{% endif %}
+          </td>
+          <td>
+            <div style="display:flex;gap:5px">
+              <a href="{{ url_for('estoque_item',id_=i.id) }}" class="tbl-action" title="Ficha" aria-label="Ficha de {{ i.produto }}"><i class="fa fa-image" aria-hidden="true"></i></a>
+              {% if can_route('estoque_historico') %}<a href="{{ url_for('estoque_historico', id_=i.id) }}" class="tbl-action" title="Histórico" aria-label="Histórico de {{ i.produto }}"><i class="fa fa-clock-rotate-left" aria-hidden="true"></i></a>{% endif %}
+              {% if can('estoque.gerenciar') %}{% if can_route('editar_estoque') %}<a href="{{ url_for('editar_estoque', id_=i.id) }}" class="tbl-action" title="Editar" aria-label="Editar {{ i.produto }}"><i class="fa fa-pen" aria-hidden="true"></i></a>{% endif %}{% endif %}
+              {% if can('estoque.operar') %}
+              {% if can_route('estoque_entrada') %}<a href="{{ url_for('estoque_entrada', id_=i.id) }}" class="tbl-action" title="Entrada" aria-label="Registrar entrada de {{ i.produto }}"><i class="fa fa-arrow-down" aria-hidden="true"></i></a>{% endif %}
+              {% if can_route('estoque_saida') %}<a href="{{ url_for('estoque_saida', id_=i.id) }}" class="tbl-action" title="Saída" aria-label="Registrar saída de {{ i.produto }}"><i class="fa fa-arrow-up" aria-hidden="true"></i></a>{% endif %}{% endif %}
+              {% if can('estoque.ajustar') %}{% if can_route('estoque_ajuste') %}<a href="{{ url_for('estoque_ajuste', id_=i.id) }}" class="tbl-action" title="Ajustar saldo" aria-label="Ajustar saldo de {{ i.produto }}"><i class="fa fa-scale-balanced" aria-hidden="true"></i></a>{% endif %}{% endif %}
+              {% if can('estoque.excluir') %}{{ ui.delete_btn(url_for('excluir_estoque', id_=i.id), i.produto, 'Excluir item?') }}{% endif %}
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="{{ 8 if is_admin else 6 }}" class="text-center py-5 text-muted">Nenhum item encontrado com esta busca e situação.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  </div>
+</div>

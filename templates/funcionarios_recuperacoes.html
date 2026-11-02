@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% block title %}Histórico de recuperações{% endblock %}
+{% block topbar_title %}Recuperações de funcionários{% endblock %}
+{% block content %}
+<div class="ph"><h1>Histórico de recuperações</h1><p>Quem recuperou cada cadastro, quando e por qual motivo.</p></div>
+<p>{% if can_route('funcionarios_desligados') %}<a href="{{ url_for('funcionarios_desligados') }}">Cadastros desligados</a>{% endif %} · {% if can_route('funcionarios') %}<a href="{{ url_for('funcionarios') }}">Funcionários</a>{% endif %}</p>
+{% for item in itens %}
+<article class="form-card mb-3">
+  <h2 style="overflow-wrap:anywhere;font-size:1.1rem">Funcionário #{{ item.funcionario_id }}</h2>
+  <p>Nome no cadastro atual: {{ item.nome_atual or 'Cadastro não disponível' }}</p>
+  <p><strong>Recuperado por:</strong> {{ item.usuario }} · {{ item.criado_em|data_hora_br }}</p>
+  <p><strong>Motivo:</strong></p><p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ item.motivo }}</p>
+  <p>Retirada anterior: {{ item.excluido_em_anterior|data_hora_br }}. Disponibilidade anterior: {{ item.reter_ate_anterior|data_br }}.</p>
+  <p>O cadastro voltou como Inativo no momento desta recuperação.</p>
+</article>
+{% else %}<div class="form-card">Nenhuma recuperação registrada.</div>{% endfor %}
+{% if mais %}<p>{% if can_route('historico_recuperacoes_funcionarios') %}<a href="{{ url_for('historico_recuperacoes_funcionarios',antes=itens[-1].id) }}">Próxima página</a>{% endif %}</p>{% endif %}
+{% endblock %}

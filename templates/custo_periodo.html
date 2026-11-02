@@ -1,0 +1,10 @@
+<form method="get" action="{{ filtro_url }}" class="form-card" style="margin-bottom:16px">
+  <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end">
+    <label>Data inicial<input type="date" name="inicio" class="form-control" value="{{ inicio }}"></label>
+    <label>Data final<input type="date" name="fim" class="form-control" value="{{ fim }}"></label>
+    <button type="submit" class="btn-ob">Aplicar período</button>
+    <a href="{{ filtro_url }}" class="btn-ob-outline">Todo o histórico</a>
+  </div>
+  <p style="margin-top:12px">{{ periodo_texto }}. Datas finais incluídas, no horário de Brasília.</p>
+  {% if inicio or fim %}<small>Lançamentos sem data válida ficam fora deste período. Consulte todo o histórico para conferi-los.</small>{% endif %}
+</form>

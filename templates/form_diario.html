@@ -17,7 +17,7 @@
   @media (max-width: 480px) {
     .form-card { padding: 14px 10px; }
     /* Celular: cada linha dinâmica (serviço/material/efetivo/pendência) empilha
-       os campos em coluna — sem isso viram caixinhas de ~90px ilegíveis. */
+       os campos em coluna · sem isso viram caixinhas de ~90px ilegíveis. */
     .dj-linha { flex-direction: column; align-items: stretch; gap: 6px; }
     .dj-linha > * { min-width: 0 !important; width: 100% !important; max-width: none !important; }
     .dj-linha .dj-rm { width: auto !important; align-self: flex-end; }
@@ -28,12 +28,17 @@
 {% block content %}
 <div class="ph">
   <h1><i class="fa fa-book me-2"></i>{{ acao }} Diário</h1>
-  <p>Preencha os blocos e salve — fotos são anexadas na tela do diário.</p>
+  <p>Preencha os blocos e salve · fotos são anexadas na tela do diário.</p>
 </div>
 
 <div class="form-card">
 <form method="post">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="operacao_token" value="{{ operacao_token }}">
+  {% if acao == 'Editar' %}
+  <input type="hidden" name="versao" value="{{ item.versao }}">
+  <p>Se o diário mudar durante a edição, {% if can_route('editar_diario') %}<a href="{{ url_for('editar_diario', id_=item.id) }}">reabra e confira os dados atuais</a>{% endif %} antes de salvar.</p>
+  {% endif %}
 
   {# ── Bloco 1: Identificação ─────────────────────────────── #}
   <div class="dj-bloco">
@@ -42,7 +47,7 @@
       <div class="col-md-4">
         <label class="form-label">Obra *</label>
         <select name="obra_id" id="dj-obra" class="form-select" required>
-          <option value="">— selecione —</option>
+          <option value="">Selecione</option>
           {% for o in obras %}
           <option value="{{ o.id }}" {{ 'selected' if item and item.obra_id == o.id }}>{{ o.nome }}{% if o.cliente %} ({{ o.cliente }}){% endif %}</option>
           {% endfor %}
@@ -52,15 +57,17 @@
         <label class="form-label">Setor</label>
         <select name="setor_id" id="dj-setor" class="form-select"
                 data-atual="{{ item.setor_id or '' if item else '' }}">
-          <option value="">— sem setor —</option>
+          <option value="">Sem setor</option>
         </select>
       </div>
       <div class="col-md-3">
         <label class="form-label">Equipe *</label>
         <select name="equipe_id" class="form-select">
-          <option value="">— selecione —</option>
+          <option value="">Selecione</option>
           {% for e in equipes %}
-          <option value="{{ e.id }}" {{ 'selected' if item and item.equipe_id == e.id }}>{{ e.nome }}</option>
+          {% if e.ativo or (item and item.equipe_id == e.id) %}
+          <option value="{{ e.id }}" {{ 'selected' if item and item.equipe_id == e.id }}>{{ e.nome }}{{ ' (inativa)' if not e.ativo else '' }}</option>
+          {% endif %}
           {% endfor %}
         </select>
       </div>
@@ -83,7 +90,7 @@
         <label class="form-label">Clima</label>
         <select name="clima" class="form-select">
           {% for c in climas %}
-          <option value="{{ c }}" {{ 'selected' if item and item.clima == c }}>{{ c or '—' }}</option>
+          <option value="{{ c }}" {{ 'selected' if item and item.clima == c }}>{{ c or 'Não informado' }}</option>
           {% endfor %}
         </select>
       </div>
@@ -119,7 +126,7 @@
       <div class="dj-linha">
         <input type="text" name="serv_desc" class="form-control" placeholder="Descrição do serviço" value="{{ s.descricao }}" style="flex:3">
         <input type="text" name="serv_local" class="form-control" placeholder="Local" value="{{ s.local_especifico }}">
-        <input type="number" name="serv_pct" class="form-control" placeholder="%" min="0" max="100" value="{{ s.percentual if s.percentual is not none else '' }}" style="max-width:80px">
+        <input type="text" inputmode="decimal" name="serv_pct" class="form-control" placeholder="0 a 100" aria-label="Percentual do serviço" value="{{ (s.percentual|numero_br) if request.method != 'POST' and s.percentual is not none else (s.percentual if s.percentual is not none else '') }}" style="max-width:80px">
         <input type="hidden" name="serv_obs" value="{{ s.observacoes }}">
         <button type="button" class="btn-ob-outline dj-rm dj-remove"><i class="fa fa-trash"></i></button>
       </div>
@@ -161,7 +168,7 @@
       {% for e in (item.efetivo if item else []) %}
       <div class="dj-linha">
         <input type="hidden" name="efe_fid" value="{{ e.funcionario_id or '' }}">
-        <input type="text" name="efe_nome" class="form-control" value="{{ e.nome }}" style="flex:2">
+        <input type="text" name="efe_nome" class="form-control" value="{{ e.nome }}" style="flex:2" aria-label="Nome da pessoa" maxlength="200" {% if e.funcionario_id %}readonly{% endif %}>
         <input type="text" name="efe_funcao" class="form-control" placeholder="Função no dia" value="{{ e.funcao_dia }}">
         <input type="time" name="efe_hi" class="form-control" value="{{ e.hora_inicio }}" style="max-width:110px">
         <input type="time" name="efe_hf" class="form-control" value="{{ e.hora_fim }}" style="max-width:110px">
@@ -170,6 +177,7 @@
       {% endfor %}
     </div>
     <button type="button" id="dj-add-func-livre" class="btn-ob-outline btn-ob-sm mt-1"><i class="fa fa-pen me-1"></i>Nome avulso</button>
+    <p class="text-muted small mt-2">O nome de um funcionário selecionado fica vinculado ao cadastro. Para trocar a pessoa, remova a linha e selecione novamente. Use nome avulso para alguém sem cadastro.</p>
   </div>
 
   {# ── Bloco 5: Equipamentos ──────────────────────────────── #}
@@ -186,7 +194,7 @@
       <div class="col-md-3 col-6">
         <label class="form-label">DDS realizado? *</label>
         <select name="dds" class="form-select" required>
-          <option value="" {{ 'selected' if not item or item.dds is none }}>— responda —</option>
+          <option value="" {{ 'selected' if not item or item.dds is none }}>Responda</option>
           <option value="1" {{ 'selected' if item and item.dds == 1 }}>Sim</option>
           <option value="0" {{ 'selected' if item and item.dds == 0 }}>Não</option>
         </select>
@@ -198,7 +206,7 @@
       <div class="col-md-3 col-6">
         <label class="form-label">EPIs conferidos? *</label>
         <select name="epis" class="form-select" required>
-          <option value="" {{ 'selected' if not item or item.epis is none }}>— responda —</option>
+          <option value="" {{ 'selected' if not item or item.epis is none }}>Responda</option>
           <option value="1" {{ 'selected' if item and item.epis == 1 }}>Sim</option>
           <option value="0" {{ 'selected' if item and item.epis == 0 }}>Não</option>
         </select>
@@ -257,7 +265,7 @@
 
   <div class="d-flex gap-2 mt-4 flex-wrap">
     <button type="submit" class="btn-ob"><i class="fa fa-floppy-disk me-1"></i>Salvar {{ 'rascunho' if not item or item.status == 'Rascunho' else '' }}</button>
-    <a href="{{ url_for('diario_detalhe', id_=item.id) if (item and item.id) else url_for('diarios') }}" class="btn-ob-outline">Cancelar</a>
+    {% if can_route('diario_detalhe') %}<a href="{{ url_for('diario_detalhe', id_=item.id) if (item and item.id) else url_for('diarios') }}" class="btn-ob-outline">Cancelar</a>{% endif %}
   </div>
 </form>
 </div>
@@ -283,7 +291,7 @@
   var selSetor = document.getElementById('dj-setor');
   function carregaSetores() {
     var atual = selSetor.getAttribute('data-atual') || '';
-    selSetor.innerHTML = '<option value="">— sem setor —</option>';
+    selSetor.innerHTML = '<option value="">Sem setor</option>';
     (SETORES[selObra.value] || []).forEach(function (s) {
       var o = document.createElement('option');
       o.value = s.id; o.textContent = s.nome;
@@ -308,7 +316,7 @@
     var linha = el('<div class="dj-linha">'
       + '<input type="text" name="serv_desc" class="form-control" placeholder="Descrição do serviço" style="flex:3">'
       + '<input type="text" name="serv_local" class="form-control" placeholder="Local">'
-      + '<input type="number" name="serv_pct" class="form-control" placeholder="%" min="0" max="100" style="max-width:80px">'
+      + '<input type="text" inputmode="decimal" name="serv_pct" class="form-control" placeholder="0 a 100" aria-label="Percentual do serviço" style="max-width:80px">'
       + '<input type="hidden" name="serv_obs" value="">'
       + '<button type="button" class="btn-ob-outline dj-rm dj-remove"><i class="fa fa-trash"></i></button></div>');
     linha.querySelector('[name=serv_desc]').value = desc || '';
@@ -344,6 +352,9 @@
       + '<button type="button" class="btn-ob-outline dj-rm dj-remove"><i class="fa fa-trash"></i></button></div>');
     linha.querySelector('[name=efe_fid]').value = fid || '';
     linha.querySelector('[name=efe_nome]').value = nome || '';
+    linha.querySelector('[name=efe_nome]').readOnly = Boolean(fid);
+    linha.querySelector('[name=efe_nome]').maxLength = 200;
+    linha.querySelector('[name=efe_nome]').setAttribute('aria-label', 'Nome da pessoa');
     linha.querySelector('[name=efe_funcao]').value = funcao || '';
     document.getElementById('dj-efetivo').appendChild(linha);
     bindRemove(linha.parentElement);

@@ -1,0 +1,52 @@
+{% set f = detalhe.item %}
+<aside class="tool-detail" aria-labelledby="tool-detail-title">
+  <div class="tool-detail-top">{{ ui.status_ferramenta(f.status) }}<button type="button" class="tool-text-button" data-tool-close hidden>Voltar à lista</button></div>
+  <h2 id="tool-detail-title" tabindex="-1">{{ f.label }}</h2>
+  <p class="tool-detail-type">{{ f.tipo }}{% if f.marca %} · {{ f.marca }}{% endif %}</p>
+  <dl class="tool-facts">
+    <div><dt><i class="fa fa-location-dot" aria-hidden="true"></i> Local atual</dt><dd>{{ f.local or 'Não informado' }}</dd></div>
+    {% if f.responsavel_nome %}<div><dt>Responsável</dt><dd>{{ f.responsavel_nome }}</dd></div>{% endif %}
+  </dl>
+  {% if f.id in pendencias %}<p class="tool-pending tool-notice">Há uma pendência de devolução registrada para esta ferramenta.</p>{% endif %}
+  {% if f.status=='Para peças' %}
+    {% if detalhe.motivo_pecas %}<div class="tool-diagnosis"><h3>Diagnóstico</h3><p>{{ detalhe.motivo_pecas }}</p></div>{% endif %}
+    <p class="tool-notice"><i class="fa fa-lock" aria-hidden="true"></i> Reservada para componentes. Indisponível para uso e novas retiradas.</p>
+  {% elif f.status=='Manutenção' %}<p class="tool-notice">Em manutenção. A liberação depende da conclusão do serviço.</p>
+  {% elif f.status=='Em Uso' %}<p class="tool-notice">Em uso. Registre a devolução antes de enviar para manutenção.</p>{% endif %}
+  {% if f.observacoes %}<div class="tool-diagnosis"><h3>Observações</h3><p>{{ f.observacoes }}</p></div>{% endif %}
+  <div class="tool-detail-actions">
+    {% if pode_movimentar and f.status=='Disponível' %}{% if can_route('nova_movimentacao') %}<a href="{{ url_for('nova_movimentacao') }}" class="btn-ob">Registrar retirada</a>{% endif %}
+    {% elif can('manutencoes.operar') and f.status=='Manutenção' %}
+      {% if detalhe.manutencoes|length == 1 %}{% if can_route('concluir_manutencao') %}<a href="{{ url_for('concluir_manutencao', id_=detalhe.manutencoes[0].id) }}" class="btn-ob">Concluir manutenção</a>{% endif %}
+      {% else %}{% if can_route('manutencoes') %}<a href="{{ url_for('manutencoes') }}" class="btn-ob-outline">Conferir manutenções</a>{% endif %}{% endif %}
+    {% elif f.status=='Para peças' %}{% if can_route('detalhes_pecas') %}<a href="{{ url_for('detalhes_pecas', id_=f.id) }}" class="btn-ob-outline">Detalhes de peças</a>{% endif %}{% endif %}
+    <details class="tool-menu"><summary aria-label="Mais ações de {{ f.label }}">Mais ações <i class="fa fa-ellipsis" aria-hidden="true"></i></summary>
+      <div class="tool-menu-items">
+        {% if can_route('ver_componentes') %}<a href="{{ url_for('ver_componentes', id_=f.id) }}">Componentes</a>{% endif %}
+        {% if pode_editar %}
+        {% if can_route('editar_ferramenta') %}<a href="{{ url_for('editar_ferramenta', id_=f.id) }}">Editar cadastro</a>{% endif %}
+        {% endif %}
+        {% if can('manutencoes.operar') and f.status=='Disponível' %}
+        {% if can_route('nova_manutencao') %}<a href="{{ url_for('nova_manutencao', id_=f.id) }}">Enviar para manutenção</a>{% endif %}
+        {% if can_route('destinar_para_pecas') %}<a href="{{ url_for('destinar_para_pecas', id_=f.id) }}">Destinar para peças</a>{% endif %}
+        {% endif %}
+        {% if can('manutencoes.reavaliar') and f.status=='Para peças' %}{% if can_route('reavaliar_ferramenta') %}<a href="{{ url_for('reavaliar_ferramenta', id_=f.id) }}">Iniciar reavaliação</a>{% endif %}{% endif %}
+        {% if pode_operar('movimentacoes', f.responsavel_id) and f.status=='Em Uso' %}{% if can_route('ferramenta_nao_devolvida') %}<a href="{{ url_for('ferramenta_nao_devolvida', id_=f.id) }}">{{ 'Revisar pendência' if f.id in pendencias else 'Registrar pendência' }}</a>{% endif %}{% endif %}
+      </div>
+    </details>
+  </div>
+  {% if can('ferramentas.ver') %}
+  <details class="tool-history"><summary><i class="fa fa-clock-rotate-left" aria-hidden="true"></i> Histórico <i class="fa fa-chevron-down" aria-hidden="true"></i></summary>
+    <ol>
+      {% for h in detalhe.historico %}
+      <li><div class="tool-history-header"><strong>{{ h.tipo_reg }}</strong><time>{{ h.data_ref|data_br }}</time></div>
+        <p>{{ h.destino or h.descricao_tipo or 'Sem descrição' }}</p>
+        {% if h.tipo_reg not in ['Movimentação','Manutenção'] %}<p>{{ h.descricao_tipo }}</p>{% endif %}
+        <span class="tool-history-status">{{ h.status }}{% if h.resultado %} · {{ 'Sem conserto — para peças' if h.resultado=='Para peças' else h.resultado }}{% endif %}</span>
+        {% if h.responsavel_nome or h.responsavel %}<small>{{ h.responsavel_nome or h.responsavel }}</small>{% endif %}
+      </li>
+      {% else %}<li>Nenhum histórico registrado.</li>{% endfor %}
+    </ol>
+  </details>
+  {% endif %}
+</aside>

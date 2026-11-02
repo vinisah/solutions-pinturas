@@ -97,7 +97,7 @@ class TestConstantes:
         assert db.HASH_ALGORITHM == "sha256"
 
     def test_ferramenta_status_validos(self):
-        assert db.FERRAMENTA_STATUS_VALIDOS == {"Disponível", "Em Uso", "Manutenção"}
+        assert db.FERRAMENTA_STATUS_VALIDOS == {"Disponível", "Em Uso", "Manutenção", "Para peças"}
 
     def test_score_penalty(self):
         assert db.SCORE_PENALTY_PER_ACTIVE_MOV == 5

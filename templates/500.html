@@ -2,12 +2,13 @@
 {% block title %}Erro interno{% endblock %}
 {% block topbar_title %}Erro 500{% endblock %}
 {% block content %}
-<div class="empty-state" style="padding:80px 40px;">
-  <i class="fa fa-triangle-exclamation" style="font-size:56px;opacity:.2;margin-bottom:20px;display:block;color:var(--red)"></i>
-  <h2 style="font-size:22px;font-weight:800;color:var(--gray-900);margin-bottom:8px;">Erro interno do servidor</h2>
-  <p style="font-size:14px;color:var(--gray-400);margin-bottom:24px;">Algo deu errado. O erro foi registrado automaticamente.</p>
-  <a href="{{ url_for('dashboard') }}" class="btn-ob">
+<div class="ui-error">
+  <span class="ui-error-code">500</span>
+  <h1>Erro interno do servidor</h1>
+  <p>Algo deu errado. O erro foi registrado automaticamente.</p>
+  {% if can_route('dashboard') %}<a href="{{ url_for('dashboard') }}" class="btn-ob">
     <i class="fa fa-house"></i> Voltar ao início
-  </a>
+  </a>{% endif %}
 </div>
 {% endblock %}
+

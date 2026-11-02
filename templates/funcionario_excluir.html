@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block title %}Conferir exclusão de funcionário{% endblock %}
+{% block topbar_title %}Conferir funcionário{% endblock %}
+{% block content %}
+<div class="ph"><h1>Retirar funcionário do cadastro</h1><p>Confira a pessoa antes de confirmar.</p></div>
+<div class="form-card">
+  <h2 style="overflow-wrap:anywhere">{{ item.nome }}</h2>
+  <p>{{ item.funcao or 'Função não informada' }} · {{ item.status }}</p>
+  <p>Cadastros com responsabilidades ou históricos vinculados precisam ser preservados. Você pode {% if can_route('editar_funcionario') %}<a href="{{ url_for('editar_funcionario',id_=item.id) }}">editar a situação do funcionário</a>{% endif %} para inativo.</p>
+  <p>Sem vínculos impeditivos, o cadastro vai para a lixeira. Se houver entregas pessoais de EPI ou uniforme, ele sai da operação e permanece guardado nas fichas dessas entregas.</p>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="operacao_token" value="{{ operacao_token }}">
+    <input type="hidden" name="versao" value="{{ versao }}">
+    <div class="d-flex flex-wrap gap-2 mt-3">
+      <button type="submit" class="btn-ob">Confirmar retirada do cadastro</button>
+      <a href="{{ request.path }}" class="btn-ob-outline">Reabrir dados atuais</a>
+      {% if can_route('funcionarios') %}<a href="{{ url_for('funcionarios') }}" class="btn-ob-outline">Cancelar</a>{% endif %}
+    </div>
+  </form>
+</div>
+{% endblock %}

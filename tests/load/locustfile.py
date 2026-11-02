@@ -9,7 +9,7 @@ Uso:
     locust -f tests/load/locustfile.py --host http://127.0.0.1:5000
     # abra http://localhost:8089 e defina nº de usuários
 
-Credenciais via ambiente (default admin):
+Credenciais de teste via ambiente:
     set LOAD_USER=admin & set LOAD_PASS=...   (Windows)
     LOAD_USER=admin LOAD_PASS=... locust ...  (Linux)
 """
@@ -18,7 +18,7 @@ import re
 from locust import HttpUser, task, between
 
 USER = os.environ.get("LOAD_USER", "admin")
-PASS = os.environ.get("LOAD_PASS", "admin")
+PASS = os.environ["LOAD_PASS"]  # Obrigatória; nunca usar a senha de produção.
 
 _CSRF = re.compile(r'name="csrf_token"\s+value="([^"]+)"')
 

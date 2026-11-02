@@ -11,32 +11,37 @@
 <div class="form-card">
   <form method="post" id="form-mov">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <input type="hidden" name="form_token" value="{{ form_token }}">
+    <input type="hidden" name="operacao_token" value="{{ operacao_token }}">
     <div class="row g-3">
 
       <div class="col-12">
         <label class="form-label">Ferramentas *</label>
         <div style="font-size:12px;color:var(--gray-400);margin-bottom:8px">A origem de cada ferramenta é o local atual dela. Use "+ Adicionar" para retirar mais de uma.</div>
         <div id="fer-rows">
+          {% for selecionada in selecionadas %}
           <div class="fer-row" style="display:flex;gap:8px;margin-bottom:8px">
-            <select name="ferramenta_ids" class="form-select js-searchable" data-placeholder="Digite: lixadeira, 9, depósito...">
-              <option value="">— Selecione a ferramenta —</option>
+            <select aria-label="Ferramenta {{ loop.index }}" name="ferramenta_ids" class="form-select js-searchable" data-placeholder="Digite: lixadeira, 9, depósito...">
+              <option value="">Selecione a ferramenta</option>
               {% for f in ferramentas %}
-              <option value="{{ f.id }}" {{ 'disabled' if f.status == 'Manutenção' }}>
-                {{ f.label }} — {{ f.local }}{% if f.status != 'Disponível' %} ({{ f.status }}){% endif %}
+              <option value="{{ f.id }}" {{ 'selected' if f.id|string == selecionada else '' }}>
+                {{ f.label }} · {{ f.local }}{% if f.status != 'Disponível' %} ({{ f.status }}){% endif %}
               </option>
               {% endfor %}
+              {% if selecionada and selecionada not in ferramentas|map(attribute='id')|map('string')|list %}
+              <option value="{{ selecionada }}" selected>Seleção não encontrada · escolha outra ferramenta</option>
+              {% endif %}
             </select>
             <button type="button" class="btn-ob-outline fer-remove" title="Remover">&#10005;</button>
           </div>
+          {% endfor %}
         </div>
         <template id="fer-row-tpl">
           <div class="fer-row" style="display:flex;gap:8px;margin-bottom:8px">
-            <select name="ferramenta_ids" class="form-select js-searchable" data-placeholder="Digite: lixadeira, 9, depósito...">
-              <option value="">— Selecione a ferramenta —</option>
+            <select aria-label="Ferramenta adicional" name="ferramenta_ids" class="form-select js-searchable" data-placeholder="Digite: lixadeira, 9, depósito...">
+              <option value="">Selecione a ferramenta</option>
               {% for f in ferramentas %}
-              <option value="{{ f.id }}" {{ 'disabled' if f.status == 'Manutenção' }}>
-                {{ f.label }} — {{ f.local }}{% if f.status != 'Disponível' %} ({{ f.status }}){% endif %}
+              <option value="{{ f.id }}" {{ 'disabled' if f.status != 'Disponível' }}>
+                {{ f.label }} · {{ f.local }}{% if f.status != 'Disponível' %} ({{ f.status }}){% endif %}
               </option>
               {% endfor %}
             </select>
@@ -49,27 +54,31 @@
       </div>
 
       <div class="col-md-6">
-        <label class="form-label">Destino *</label>
-        <select name="destino" class="form-select" required>
-          <option value="">— Selecione o destino —</option>
+        <label for="destino" class="form-label">Destino *</label>
+        <select id="destino" name="destino" class="form-select" required>
+          <option value="">Selecione o destino</option>
           {% for loc in locais %}
-          <option value="{{ loc }}">{{ loc }}</option>
+          <option value="{{ loc }}" {{ 'selected' if request.form.get('destino') == loc else '' }}>{{ loc }}</option>
           {% endfor %}
         </select>
       </div>
 
       <div class="col-md-6">
-        <label class="form-label">Responsável *</label>
+        <label for="responsavel_id" class="form-label">Responsável *</label>
         {% if is_priv %}
-        <select name="responsavel_id" class="form-select" required>
-          <option value="">— Selecione o responsável —</option>
+        <select id="responsavel_id" name="responsavel_id" class="form-select" required>
+          <option value="">Selecione o responsável</option>
           {% for f in funcionarios %}
-          <option value="{{ f.id }}">{{ f.nome }} — {{ f.funcao }}</option>
+          <option value="{{ f.id }}" {{ 'selected' if request.form.get('responsavel_id') == f.id|string else '' }}>{{ f.nome }} · {{ f.funcao }}</option>
           {% endfor %}
+          {% set responsavel_selecionado = request.form.get('responsavel_id', '') %}
+          {% if responsavel_selecionado and responsavel_selecionado not in funcionarios|map(attribute='id')|map('string')|list %}
+          <option value="{{ responsavel_selecionado }}" selected>Responsável indisponível · selecione um funcionário ativo</option>
+          {% endif %}
         </select>
         {% else %}
           {% if proprio_func %}
-          <input type="text" class="form-control" value="{{ proprio_func.nome }}" disabled>
+          <input id="responsavel_id" type="text" class="form-control" value="{{ proprio_func.nome }}" disabled>
           <input type="hidden" name="responsavel_id" value="{{ proprio_func.id }}">
           <div style="font-size:11px;color:var(--gray-400);margin-top:4px">Você só pode movimentar no seu próprio nome.</div>
           {% else %}
@@ -79,25 +88,25 @@
       </div>
 
       <div class="col-md-6">
-        <label class="form-label">Data da Movimentação *</label>
-        <input type="date" name="data" class="form-control" value="{{ hoje }}" required>
+        <label for="data" class="form-label">Data da Movimentação *</label>
+        <input type="date" id="data" name="data" class="form-control" value="{{ request.form.get('data', hoje) }}" required>
       </div>
 
       <div class="col-md-6">
-        <label class="form-label">Data Prevista de Retorno</label>
-        <input type="date" name="data_retorno" class="form-control">
+        <label for="data_retorno" class="form-label">Data Prevista de Retorno</label>
+        <input type="date" id="data_retorno" name="data_retorno" class="form-control" value="{{ request.form.get('data_retorno', '') }}">
       </div>
 
       <div class="col-md-6">
-        <label class="form-label">Motivo / Observação</label>
-        <input type="text" name="motivo" class="form-control" placeholder="Ex: Obra nova, manutenção concluída...">
+        <label for="motivo" class="form-label">Motivo / Observação</label>
+        <input type="text" id="motivo" name="motivo" maxlength="1000" class="form-control" value="{{ request.form.get('motivo', '') }}" placeholder="Ex: Obra nova, manutenção concluída...">
       </div>
 
     </div>
 
     <div class="d-flex gap-2 mt-4">
       <button type="submit" class="btn btn-gold px-4"><i class="fa fa-save me-1"></i>Registrar Movimentação</button>
-      <a href="{{ url_for('movimentacoes') }}" class="btn btn-outline-secondary px-4">Cancelar</a>
+      {% if can_route('movimentacoes') %}<a href="{{ url_for('movimentacoes') }}" class="btn btn-outline-secondary px-4">Cancelar</a>{% endif %}
     </div>
   </form>
 </div>
@@ -148,7 +157,7 @@
     }
     if (new Set(valores).size !== valores.length) {
       e.preventDefault();
-      alert('Ferramenta repetida — cada linha deve ter uma ferramenta diferente.');
+      alert('Ferramenta repetida · cada linha deve ter uma ferramenta diferente.');
     }
   });
 </script>

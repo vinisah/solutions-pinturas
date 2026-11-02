@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% block title %}Histórico da retirada #{{ retirada.id }}{% endblock %}
+{% block topbar_title %}Histórico do kit{% endblock %}
+{% macro itens_tabela(itens) %}
+<div class="table-responsive"><table class="tbl"><thead><tr><th>Item</th><th>Quantidade retirada</th><th>OK</th><th>Faltou</th><th>Quebrou</th><th>Perdeu</th><th>Observação</th></tr></thead><tbody>
+{% for item in itens %}<tr><td>{{ item.item_nome }}</td>{% set quantidade = item.get('qtd_saiu', item.get('quantidade')) %}<td>{{ quantidade|numero_br if quantidade is not none else 'Não informado' }}</td>
+{% for key in ['qtd_ok','qtd_faltou','qtd_quebrou','qtd_perdeu'] %}<td>{{ item[key]|numero_br if key in item else 'Não informado' }}</td>{% endfor %}
+<td>{{ item.obs|default('') }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endmacro %}
+{% block content %}
+<div class="ph"><div class="ph-body"><h1>{{ retirada.kit_nome }} · retirada #{{ retirada.id }}</h1>
+<p>{{ retirada.responsavel_nome }} · {{ retirada.data_saida|data_br }} · {{ retirada.status }}</p>
+<p>Obra na retirada: {{ retirada.obra_nome or 'Obra não registrada' }}</p></div>
+{% if can_route('kit_movimentacoes') %}<a class="btn-ob-outline" href="{{ url_for('kit_movimentacoes') }}">Voltar</a>{% endif %}</div>
+<div class="form-card mb-3"><h2>Itens retirados</h2>{{ itens_tabela(retirada.itens) }}
+{% if retirada.faltou %}<h3>Não saíram por falta de estoque</h3><ul>{% for item in retirada.faltou %}<li>{{ item.item_nome }}: {{ item.quantidade|numero_br }} · {{ item.motivo }}</li>{% endfor %}</ul>{% endif %}</div>
+{% if retirada.devolucao %}<div class="form-card mb-3"><h2>Última devolução registrada</h2>{{ itens_tabela(retirada.devolucao) }}
+<p>Informada por {{ retirada.devolvido_por }}{% if retirada.aprovado_por %} · Aprovada por {{ retirada.aprovado_por }} em {{ retirada.data_devolucao|data_br }}{% endif %}</p></div>{% endif %}
+<div class="form-card mb-3"><h2>Movimentos de estoque vinculados</h2>
+{% if movimentos %}<div class="table-responsive"><table class="tbl"><thead><tr><th>Data</th><th>Produto</th><th>Operação</th><th>Quantidade</th><th>Saldo antes → depois</th><th>Responsável pelo registro</th></tr></thead><tbody>
+{% for m in movimentos %}<tr><td>{{ m.timestamp|data_hora_br }}</td><td>{{ m.produto }}</td><td>{{ m.tipo }}</td><td>{{ m.quantidade|numero_br }} {{ m.unidade_snapshot }}</td><td>{{ m.saldo_anterior|numero_br }} → {{ m.saldo_posterior|numero_br }}</td><td>{{ m.usuario }}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p>Sem movimentos vinculados. Itens avulsos não alteram estoque; registros antigos podem não possuir esse vínculo.</p>{% endif %}</div>
+<div class="form-card"><h2>Histórico de alterações</h2>
+{% for evento in historico %}
+<details class="mb-3"><summary>{{ evento.acao }} · {{ evento.usuario }} · {{ evento.criado_em|data_hora_br }}</summary>
+{% if evento.justificativa %}<p><strong>Justificativa:</strong> {{ evento.justificativa }}</p>{% endif %}
+{% if evento.antes %}<h3>Antes</h3>{{ itens_tabela(evento.antes) }}{% endif %}
+<h3>Registro</h3>{{ itens_tabela(evento.depois.itens if evento.depois is mapping else evento.depois) }}
+</details>
+{% else %}<p>Registro anterior ao histórico detalhado. Os dados disponíveis estão apresentados acima.</p>{% endfor %}
+</div>
+{% endblock %}

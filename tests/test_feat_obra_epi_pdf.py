@@ -1,4 +1,5 @@
 """Feature 2026-06-24 — Centro de custo (obra obrigatória) + EPI/CA + PDFs nota fiscal."""
+from tests.forms import post_form, form_data
 import pytest
 
 import database as db
@@ -85,7 +86,7 @@ class TestSaidaAvulsaObra:
         conn.commit()
         antes = _qtd(conn, eid)
         conn.close()
-        r = client.post(f"/estoque/{eid}/saida", data={"csrf_token": csrf_token, "quantidade": "2"})
+        r = post_form(client, f"/estoque/{eid}/saida", data={"csrf_token": csrf_token, "quantidade": "2"})
         assert r.status_code == 200  # re-render com erro (não redireciona)
         conn = db.get_conn()
         assert _qtd(conn, eid) == antes  # nada saiu
@@ -97,7 +98,7 @@ class TestSaidaAvulsaObra:
         oid = _ins_obra(conn)
         conn.commit()
         conn.close()
-        r = client.post(f"/estoque/{eid}/saida",
+        r = post_form(client, f"/estoque/{eid}/saida",
                         data={"csrf_token": csrf_token, "quantidade": "5", "obra_id": str(oid)})
         assert r.status_code == 302
         conn = db.get_conn()
@@ -115,7 +116,7 @@ class TestSaidaEpiRoute:
         eid = _ins_estoque(conn, produto="Capacete", epi=1, ca="CA-9", qtd=10)
         conn.commit()
         conn.close()
-        r = client.post(f"/estoque/{eid}/saida", data={"csrf_token": csrf_token, "quantidade": "1"})
+        r = post_form(client, f"/estoque/{eid}/saida", data={"csrf_token": csrf_token, "quantidade": "1"})
         assert r.status_code == 200
         conn = db.get_conn()
         assert _qtd(conn, eid) == 10.0
@@ -127,7 +128,7 @@ class TestSaidaEpiRoute:
         fid = _ins_func(conn)
         conn.commit()
         conn.close()
-        r = client.post(f"/estoque/{eid}/saida",
+        r = post_form(client, f"/estoque/{eid}/saida",
                         data={"csrf_token": csrf_token, "quantidade": "1", "funcionario_id": str(fid)})
         assert r.status_code == 200  # EPI sem CA é bloqueado
         conn = db.get_conn()
@@ -140,7 +141,7 @@ class TestSaidaEpiRoute:
         fid = _ins_func(conn)
         conn.commit()
         conn.close()
-        r = client.post(f"/estoque/{eid}/saida",
+        r = post_form(client, f"/estoque/{eid}/saida",
                         data={"csrf_token": csrf_token, "quantidade": "2", "funcionario_id": str(fid)})
         assert r.status_code == 302
         conn = db.get_conn()
@@ -169,9 +170,9 @@ class TestKitObra:
         # data.db (quebrava ao rodar sobre um banco com dados reais).
         antes = conn.execute("SELECT COUNT(*) FROM kit_retiradas").fetchone()[0]
         conn.close()
-        r = client.post("/kits/retirar",
+        r = post_form(client, "/kits/retirar",
                         data={"csrf_token": csrf_token, "responsavel_id": str(fid), "kit_ids": str(kid)})
-        assert r.status_code == 302
+        assert r.status_code == 200
         conn = db.get_conn()
         # Sem obra → recusado → nenhuma retirada nova.
         assert conn.execute("SELECT COUNT(*) FROM kit_retiradas").fetchone()[0] == antes
@@ -185,7 +186,7 @@ class TestKitObra:
         conn.commit()
         antes = conn.execute("SELECT COUNT(*) FROM kit_retiradas").fetchone()[0]
         conn.close()
-        r = client.post("/kits/retirar",
+        r = post_form(client, "/kits/retirar",
                         data={"csrf_token": csrf_token, "responsavel_id": str(fid),
                               "kit_ids": str(kid), "obra_id": str(oid)})
         assert r.status_code == 302
@@ -204,7 +205,7 @@ class TestPedidoObra:
 
     def test_recusa_sem_obra(self, client, csrf_token):
         data = {"csrf_token": csrf_token, "solicitante": "SemObra", **self._ITENS}
-        r = client.post("/pedidos/novo", data=data)
+        r = post_form(client, "/pedidos/novo", data=data)
         assert r.status_code == 200  # re-render com erro
         conn = db.get_conn()
         assert conn.execute("SELECT COUNT(*) FROM pedidos WHERE solicitante='SemObra'").fetchone()[0] == 0
@@ -216,7 +217,7 @@ class TestPedidoObra:
         conn.commit()
         conn.close()
         data = {"csrf_token": csrf_token, "solicitante": "ComObra", "obra_id": str(oid), **self._ITENS}
-        r = client.post("/pedidos/novo", data=data)
+        r = post_form(client, "/pedidos/novo", data=data)
         assert r.status_code == 302
         conn = db.get_conn()
         row = conn.execute("SELECT obra_id FROM pedidos WHERE solicitante='ComObra'").fetchone()
@@ -435,6 +436,7 @@ class TestPanoramaFixes:
         conn.close()
         data = {"csrf_token": csrf_token, "form_token": "tok-fixo-123",
                 "responsavel_id": str(fid), "kit_ids": str(kid), "obra_id": str(oid)}
+        data = form_data(client, "/kits/retirar", data)
         assert client.post("/kits/retirar", data=data).status_code == 302
         assert client.post("/kits/retirar", data=dict(data)).status_code == 302  # mesmo token → ignorado
         conn = db.get_conn()

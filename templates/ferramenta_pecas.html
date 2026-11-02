@@ -1,0 +1,34 @@
+{% extends 'base.html' %}
+{% block title %}{{ 'Destinar para peças' if acao == 'destinar' else 'Reavaliar ferramenta' if acao == 'reavaliar' else 'Histórico de destinação' }}{% endblock %}
+{% block topbar_title %}Ferramentas · Para peças{% endblock %}
+{% block content %}
+<div class="ph"><div class="ph-body"><h1>{{ 'Destinar para peças' if acao == 'destinar' else 'Reavaliar ferramenta' if acao == 'reavaliar' else 'Histórico de destinação' }}</h1><p>{{ item.label }}</p></div></div>
+<div class="parts-page">
+  <div class="form-card">
+    <p><strong>{{ item.label }}</strong> · {{ item.status }}<br>Local registrado: {{ item.local or 'Não informado' }}</p>
+    {% if acao == 'consulta' %}
+      {% if item.status == 'Para peças' %}<p class="parts-notice">Ferramenta reservada para aproveitamento de peças. Indisponível para uso e novas retiradas.</p>{% endif %}
+      <div class="d-flex gap-2 flex-wrap">{% if can_route('ferramentas') %}<a href="{{ url_for('ferramentas', status='Para peças') }}" class="btn-ob-outline">Voltar às ferramentas</a>{% endif %}
+      {% if can('manutencoes.reavaliar') and item.status == 'Para peças' %}{% if can_route('reavaliar_ferramenta') %}<a href="{{ url_for('reavaliar_ferramenta', id_=item.id) }}" class="btn-ob">Iniciar reavaliação</a>{% endif %}{% endif %}</div>
+    {% else %}
+      <p class="parts-notice">{% if acao == 'destinar' %}Use esta ação para uma ferramenta sem conserto, já devolvida e sem manutenção aberta. Ela ficará guardada para peças e bloqueada para retirada.{% else %}Esta ação abre uma nova manutenção para avaliar uma possível recuperação. A liberação para uso exige concluir essa manutenção como reparada.{% endif %}</p>
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="operacao_token" value="{{ request.form.get('operacao_token') or operacao_token }}">
+        <input type="hidden" name="versao" value="{{ request.form.get('versao', item.versao) }}">
+        <div class="mb-3"><label for="local_armazenamento" class="form-label">{{ 'Local para reavaliação' if acao == 'reavaliar' else 'Local de armazenamento' }} *</label>
+          <input id="local_armazenamento" name="local_armazenamento" class="form-control" maxlength="200" required placeholder="Ex.: Depósito — prateleira de peças" value="{{ request.form.get('local_armazenamento', '') }}"></div>
+        <div class="mb-3"><label for="justificativa" class="form-label">Justificativa *</label>
+          <textarea id="justificativa" name="justificativa" class="form-control" rows="4" maxlength="1000" required>{{ request.form.get('justificativa','') }}</textarea></div>
+        <label class="parts-confirm mb-3"><input type="checkbox" name="confirmado" value="1" required {% if request.form.get('confirmado') == '1' %}checked{% endif %}> Conferi a ferramenta e confirmo o local informado.</label>
+        <div class="d-flex gap-2 flex-wrap">{% if can_route('ferramentas') %}<a href="{{ url_for('ferramentas') }}" class="btn-ob-outline">Cancelar</a>{% endif %}<button type="submit" class="btn-ob">{{ 'Destinar para peças' if acao == 'destinar' else 'Abrir reavaliação' }}</button></div>
+      </form>
+    {% endif %}
+  </div>
+  {% if eventos %}
+  <div class="tcard mt-3"><div class="tcard-header"><h2 class="tcard-title">Histórico de destinação e reavaliação</h2></div><div class="tcard-body">
+    {% for e in eventos %}<article class="parts-event"><strong>{{ e.acao }}</strong><p>{{ e.criado_em|data_hora_br }} · {{ e.usuario }}<br>Local: {{ e.local }}</p><p>{{ e.motivo }}</p></article>{% endfor %}
+  </div></div>
+  {% endif %}
+</div>
+{% endblock %}

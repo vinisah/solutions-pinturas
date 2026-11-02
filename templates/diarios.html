@@ -8,11 +8,12 @@
 </div>
 
 <div class="d-flex gap-2 mb-3 flex-wrap">
-  <a href="{{ url_for('novo_diario') }}" class="btn-ob"><i class="fa fa-plus me-1"></i>Novo Diário</a>
-  <a href="{{ url_for('diario_pendencias') }}" class="btn-ob-outline"><i class="fa fa-triangle-exclamation me-1"></i>Pendências abertas</a>
+  {% if can_route('historico_diarios') %}<a href="{{ url_for('historico_diarios') }}" class="btn-ob-outline">Histórico de revisões</a>{% endif %}
+  {% if can_route('novo_diario') %}<a href="{{ url_for('novo_diario') }}" class="btn-ob"><i class="fa fa-plus me-1"></i>Novo Diário</a>{% endif %}
+  {% if can_route('diario_pendencias') %}<a href="{{ url_for('diario_pendencias') }}" class="btn-ob-outline"><i class="fa fa-triangle-exclamation me-1"></i>Pendências abertas</a>{% endif %}
   <div style="flex:1"></div>
-  <a href="{{ url_for('clientes') }}" class="btn-ob-outline"><i class="fa fa-building me-1"></i>Clientes</a>
-  <a href="{{ url_for('equipes') }}" class="btn-ob-outline"><i class="fa fa-people-group me-1"></i>Equipes</a>
+  {% if can_route('clientes') %}<a href="{{ url_for('clientes') }}" class="btn-ob-outline"><i class="fa fa-building me-1"></i>Clientes</a>{% endif %}
+  {% if can_route('equipes') %}<a href="{{ url_for('equipes') }}" class="btn-ob-outline"><i class="fa fa-people-group me-1"></i>Equipes</a>{% endif %}
 </div>
 
 <div class="form-card mb-3">
@@ -55,7 +56,7 @@
     </div>
     <div class="col-md-1 d-flex gap-1">
       <button class="btn btn-ob-outline btn-ob-sm" type="submit"><i class="fa fa-search"></i></button>
-      <a href="{{ url_for('diarios') }}" class="btn btn-ob-outline btn-ob-sm" title="Limpar"><i class="fa fa-times"></i></a>
+      {% if can_route('diarios') %}<a href="{{ url_for('diarios') }}" class="btn btn-ob-outline btn-ob-sm" title="Limpar"><i class="fa fa-times"></i></a>{% endif %}
     </div>
     <div class="col-12 d-flex align-items-center gap-2">
       <input type="checkbox" name="pend" value="1" id="pend-check" {{ 'checked' if args.get('pend') == '1' }}>
@@ -68,11 +69,11 @@
   <div class="tcard-header">
     <div>
       <div class="tcard-title">Diários</div>
-      <div class="tcard-sub">{{ items|length }} registro(s){% if items|length >= 1000 %} — mostrando os 1000 mais recentes; refine por data/obra{% endif %}</div>
+      <div class="tcard-sub">{{ items|length }} registro(s){% if items|length >= 1000 %} · mostrando os 1000 mais recentes; refine por data/obra{% endif %}</div>
     </div>
   </div>
   <div class="table-responsive">
-    <table class="table mb-0">
+    <table class="table mb-0" data-ui-records data-ui-primary="3" data-ui-meta="1" data-ui-status="6">
       <thead>
         <tr>
           <th scope="col">Nº</th><th scope="col">Data</th><th scope="col">Cliente</th>
@@ -86,15 +87,15 @@
         <tr>
           <td><span class="code">{{ d.numero }}</span></td>
           <td>{{ d.data | data_br }}</td>
-          <td>{{ d.cliente_nome or '—' }}</td>
+          <td>{{ d.cliente_nome or 'Não informado' }}</td>
           <td>{{ d.obra_nome }}</td>
-          <td>{{ d.setor_nome or '—' }}</td>
-          <td>{{ d.equipe_nome or '—' }}</td>
+          <td>{{ d.setor_nome or 'Não informado' }}</td>
+          <td>{{ d.equipe_nome or 'Não informado' }}</td>
           <td>{{ d.status }}</td>
-          <td>{% if d.pendencias_abertas %}<strong>{{ d.pendencias_abertas }}</strong>{% else %}—{% endif %}</td>
-          <td>{{ d.n_fotos or '—' }}</td>
+          <td>{% if d.pendencias_abertas %}<strong>{{ d.pendencias_abertas }}</strong>{% else %}Sem pendências{% endif %}</td>
+          <td>{{ d.n_fotos or 0 }}</td>
           <td class="text-end">
-            <a href="{{ url_for('diario_detalhe', id_=d.id) }}" class="btn btn-ob-outline btn-ob-sm" title="Ver"><i class="fa fa-eye"></i></a>
+            {% if can_route('diario_detalhe') %}<a href="{{ url_for('diario_detalhe', id_=d.id) }}" class="btn btn-ob-outline btn-ob-sm" title="Ver"><i class="fa fa-eye"></i></a>{% endif %}
           </td>
         </tr>
         {% else %}

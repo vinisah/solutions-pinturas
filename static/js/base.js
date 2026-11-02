@@ -9,12 +9,28 @@ function esc(s) {
 
 // ── Mobile sidebar ───────────────────────────────────────
 function toggleSidebar() {
-  document.querySelector('.sidebar').classList.toggle('open');
-  document.getElementById('sb-overlay').classList.toggle('open');
+  closeTopbarActions();
+  var sidebar = document.querySelector('.sidebar');
+  if (sidebar.classList.contains('open')) { closeSidebar(); return; }
+  sidebar.inert = false;
+  sidebar.classList.add('open');
+  document.getElementById('sb-overlay').classList.add('open');
+  document.getElementById('hamburger-btn').setAttribute('aria-expanded', 'true');
+  document.querySelector('.main').inert = true;
+  document.body.classList.add('navigation-open');
+  sidebar.querySelector('.sidebar-close').focus();
 }
 function closeSidebar() {
-  document.querySelector('.sidebar').classList.remove('open');
+  var sidebar = document.querySelector('.sidebar');
+  var wasOpen = sidebar.classList.contains('open');
+  sidebar.classList.remove('open');
+  sidebar.inert = window.matchMedia('(max-width: 768px)').matches;
   document.getElementById('sb-overlay').classList.remove('open');
+  document.querySelector('.main').inert = false;
+  document.body.classList.remove('navigation-open');
+  var hamburger = document.getElementById('hamburger-btn');
+  hamburger.setAttribute('aria-expanded', 'false');
+  if (wasOpen) hamburger.focus();
 }
 document.addEventListener('DOMContentLoaded', function() {
   var ham = document.getElementById('hamburger-btn');
@@ -24,11 +40,21 @@ document.addEventListener('DOMContentLoaded', function() {
       e.preventDefault();
       toggleSidebar();
     });
-    ham.addEventListener('touchstart', function(e) {
-      e.preventDefault();
-      toggleSidebar();
-    }, { passive: false });
   }
+  closeSidebar();
+  window.matchMedia('(max-width: 768px)').addEventListener('change', closeSidebar);
+});
+
+document.addEventListener('keydown', function(e) {
+  var sidebar = document.querySelector('.sidebar');
+  if (!sidebar || !sidebar.classList.contains('open')) return;
+  if (e.key === 'Escape') { e.preventDefault(); closeSidebar(); return; }
+  if (e.key !== 'Tab') return;
+  var focusable = Array.from(sidebar.querySelectorAll('a[href],button,[tabindex="0"]'))
+    .filter(function(el) { return el.getClientRects().length && !el.disabled; });
+  var first = focusable[0], last = focusable[focusable.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 });
 document.querySelectorAll('.sb-link').forEach(function(el) {
   el.addEventListener('click', function() {
@@ -36,20 +62,46 @@ document.querySelectorAll('.sb-link').forEach(function(el) {
   });
 });
 
+// Tabelas largas mantêm todas as colunas e indicam a rolagem disponível.
+document.addEventListener('DOMContentLoaded', function() {
+  document.querySelectorAll('.table-responsive, [style*="overflow-x:auto"], [style*="overflow-x: auto"]').forEach(function(wrapper) {
+    var table = wrapper.querySelector('table');
+    if (!table || table.classList.contains('ui-source-table')) return;
+    var hint = document.createElement('p');
+    hint.className = 'table-scroll-hint';
+    hint.textContent = 'Deslize a tabela para ver todas as colunas. Com teclado, use as setas.';
+    hint.hidden = true;
+    wrapper.before(hint);
+    if (!wrapper.hasAttribute('aria-label')) wrapper.setAttribute('aria-label', 'Tabela com rolagem horizontal');
+    if (!wrapper.hasAttribute('role')) wrapper.setAttribute('role', 'region');
+    function update() {
+      var overflow = wrapper.scrollWidth > wrapper.clientWidth + 1;
+      hint.hidden = !overflow;
+      if (overflow) wrapper.setAttribute('tabindex', '0');
+    }
+    var observer = new ResizeObserver(update);
+    observer.observe(wrapper);
+    observer.observe(table);
+    update();
+  });
+});
+
 // ── Topbar date ──────────────────────────────────────────
 (function() {
   const today = new Date();
-  const dias  = ['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado'];
-  const meses = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
   const el = document.getElementById('topbar-date');
-  if (el) el.textContent = dias[today.getDay()] + ', ' + today.getDate() + ' de ' + meses[today.getMonth()] + ' de ' + today.getFullYear();
+  if (el) el.textContent = new Intl.DateTimeFormat('pt-BR', {
+    timeZone: 'America/Sao_Paulo', dateStyle: 'full'
+  }).format(today);
 })();
 
 // ── Delete modal (dupla confirmação) ─────────────────────
 var deleteUrl      = '';
 var deleteItemName = '';
+var deleteRecoverable = false;
 
-function confirmarExclusao(url, nome, titulo) {
+function confirmarExclusao(url, nome, titulo, recuperavel) {
+  deleteRecoverable = recuperavel === true;
   if (!url || !nome) { console.warn('confirmarExclusao: url ou nome ausente'); return; }
   deleteUrl      = url;
   deleteItemName = nome;
@@ -59,7 +111,10 @@ function confirmarExclusao(url, nome, titulo) {
 }
 function delStep2() {
   document.getElementById('del-modal').classList.remove('open');
-  document.getElementById('del-modal-2-sub').textContent = '"' + deleteItemName + '" será removido permanentemente.';
+  document.getElementById('del-modal-2-sub').textContent = '"' + deleteItemName + (deleteRecoverable
+    ? '" será enviado para a lixeira, onde poderá ser restaurado.'
+    : '" será removido permanentemente.');
+  document.getElementById('del-confirm-button').textContent = deleteRecoverable ? 'Enviar para a lixeira' : 'Excluir definitivamente';
   document.getElementById('del-form').action = deleteUrl;
   document.getElementById('del-modal-2').classList.add('open');
 }
@@ -75,14 +130,96 @@ function delStep2() {
 })();
 
 // ── Contexto da página (injetado pelo Flask via window.PAGE_ENDPOINT) ───
+// Diálogos mantêm o teclado dentro da janela e devolvem o foco ao fechar.
+document.addEventListener('DOMContentLoaded', function() {
+  var dialogs = Array.from(document.querySelectorAll('.modal-overlay, .search-overlay'));
+  var active = null, trigger = null, inertState = [];
+  function restoreBackground() {
+    inertState.forEach(function(entry) { entry.element.inert = entry.value; });
+    inertState = [];
+  }
+  function controls(dialog) {
+    return Array.from(dialog.querySelectorAll('button, input:not([type="hidden"]), select, textarea, a[href], [tabindex="0"]'))
+      .filter(function(el) { return !el.disabled && el.getClientRects().length; });
+  }
+  function syncDialog() {
+    var next = dialogs.filter(function(el) { return el.classList.contains('open'); }).pop() || null;
+    if (next === active) return;
+    restoreBackground();
+    if (!active && next) trigger = document.activeElement;
+    active = next;
+    document.body.classList.toggle('dialog-open', !!active);
+    if (!active) {
+      if (trigger && trigger.isConnected) trigger.focus();
+      trigger = null;
+      return;
+    }
+    var branch = active;
+    while (branch.parentElement && branch !== document.body) {
+      Array.from(branch.parentElement.children).forEach(function(sibling) {
+        if (sibling === branch || /^(SCRIPT|STYLE|LINK)$/.test(sibling.tagName)) return;
+        inertState.push({element: sibling, value: sibling.inert});
+        sibling.inert = true;
+      });
+      branch = branch.parentElement;
+    }
+    var candidates = controls(active);
+    var initial = active.querySelector('input:not([type="hidden"])') || candidates[0];
+    if (initial) initial.focus();
+    else { active.setAttribute('tabindex', '-1'); active.focus(); }
+  }
+  var observer = new MutationObserver(syncDialog);
+  dialogs.forEach(function(dialog) { observer.observe(dialog, {attributes: true, attributeFilter: ['class']}); });
+  document.addEventListener('keydown', function(e) {
+    if (!active) return;
+    if (e.key === 'Escape') { e.preventDefault(); active.classList.remove('open'); return; }
+    if (e.key !== 'Tab') return;
+    var candidates = controls(active), first = candidates[0], last = candidates[candidates.length - 1];
+    if (!first) { e.preventDefault(); return; }
+    if (e.shiftKey && (document.activeElement === first || !active.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (document.activeElement === last || !active.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+  });
+});
+
 const PAGE_ENDPOINT = window.PAGE_ENDPOINT || '';
 
-// ── PANELS — abrir/fechar dropdowns da topbar ────────────
+function closeTopbarActions(restoreFocus) {
+  var button = document.getElementById('mobile-actions-btn');
+  var actions = document.getElementById('topbar-actions');
+  if (!button || !actions) return;
+  actions.classList.remove('open');
+  button.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) button.focus();
+}
+function toggleTopbarActions() {
+  var actions = document.getElementById('topbar-actions');
+  var button = document.getElementById('mobile-actions-btn');
+  if (!actions || !button) return;
+  var opening = !actions.classList.contains('open');
+  if (currentOpenPanel) {
+    currentOpenPanel.style.display = 'none';
+    currentOpenPanel = null;
+  }
+  actions.classList.toggle('open', opening);
+  button.setAttribute('aria-expanded', String(opening));
+}
+document.addEventListener('click', function(e) {
+  if (!e.target.closest('.topbar')) closeTopbarActions();
+});
+window.matchMedia('(max-width: 768px)').addEventListener('change', function() {
+  closeTopbarActions();
+});
+
+// ── PANELS · abrir/fechar dropdowns da topbar ────────────
 let currentOpenPanel = null;
 
 function togglePanel(panelId, anchorEl) {
   const panel = document.getElementById(panelId);
   if (!panel) { console.warn('togglePanel: panel ' + panelId + ' não encontrado'); return; }
+  if (window.matchMedia('(max-width: 768px)').matches && anchorEl.closest('#topbar-actions')) {
+    anchorEl = document.getElementById('mobile-actions-btn');
+    closeTopbarActions(true);
+  }
   if (currentOpenPanel && currentOpenPanel !== panel) {
     currentOpenPanel.style.display = 'none';
     currentOpenPanel = null;
@@ -90,10 +227,13 @@ function togglePanel(panelId, anchorEl) {
   if (panel.style.display === 'none' || !panel.style.display) {
     const rect = anchorEl.getBoundingClientRect();
     panel.style.right = (window.innerWidth - rect.right) + 'px';
-    if (panelId === 'novo-panel')         fillNovoPanel(panel);
-    else if (panelId === 'filters-panel') fillFiltersPanel(panel);
+    if (panelId === 'filters-panel') fillFiltersPanel(panel);
     else if (panelId === 'bell-panel')    fillBellPanel(panel);
     panel.style.display = 'block';
+    var viewportWidth = document.documentElement.clientWidth;
+    panel.style.right = Math.min(Math.max(8, viewportWidth - rect.right), Math.max(8, viewportWidth - panel.offsetWidth - 8)) + 'px';
+    panel.style.top = (rect.bottom + 8) + 'px';
+    panel.style.maxHeight = Math.max(80, window.innerHeight - rect.bottom - 16) + 'px';
     currentOpenPanel = panel;
   } else {
     panel.style.display = 'none';
@@ -114,7 +254,7 @@ document.addEventListener('click', function(e) {
   }
 });
 
-// ── FILTROS — dropdown contextual ────────────────────────
+// ── FILTROS · dropdown contextual ────────────────────────
 const FILTERS_CFG = {
   ferramentas: {
     groups: [{
@@ -131,7 +271,7 @@ const FILTERS_CFG = {
   movimentacoes: {
     groups: [{
       label: 'Status', param: 'status',
-      opts: [{v:'',l:'Todas'},{v:'Ativa',l:'Ativa'},{v:'Concluída',l:'Concluída'}]
+      opts: [{v:'',l:'Todas'},{v:'Ativa',l:'Ativa'},{v:'Concluída',l:'Concluída'},{v:'A conferir',l:'A conferir'}]
     }]
   },
   funcionarios: {
@@ -147,6 +287,11 @@ const FILTERS_CFG = {
     }]
   }
 };
+
+['estoque', 'estoque_epis', 'estoque_uniformes'].forEach(function(endpoint) {
+  FILTERS_CFG[endpoint] = {groups: [{label: 'Situação do estoque', param: 'situacao',
+    opts: [{v:'',l:'Todos'},{v:'critico',l:'Críticos'},{v:'adequado',l:'Estoque adequado'}]}]};
+});
 
 function _urlParam(p) { return new URLSearchParams(location.search).get(p) || ''; }
 function _buildUrl(param, value) {
@@ -186,31 +331,7 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 });
 
-// ── + NOVO — dropdown de cadastros ───────────────────────
-const NOVO_ACTIONS = [
-  {l:'Novo Pedido',        ic:'fa-cart-shopping',  url:'/pedidos/novo',       ep:'pedidos'},
-  {l:'Nova Ferramenta',    ic:'fa-wrench',         url:'/ferramentas/nova',   ep:'ferramentas'},
-  {l:'Nova Movimentação',  ic:'fa-right-left',     url:'/movimentacoes/nova', ep:'movimentacoes'},
-  {l:'Novo Kit',           ic:'fa-box-open',       url:'/kits/novo',          ep:'kits'},
-  {l:'Novo Item Estoque',  ic:'fa-warehouse',      url:'/estoque/novo',       ep:'estoque'},
-  {l:'Nova Obra',          ic:'fa-hard-hat',       url:'/obras/nova',         ep:'obras'},
-  {l:'Novo Funcionário',   ic:'fa-user-plus',      url:'/funcionarios/novo',  ep:'funcionarios'},
-];
-
-function fillNovoPanel(panel) {
-  let html = '<div class="td-header">Criar Novo</div>';
-  NOVO_ACTIONS.forEach(function(a) {
-    const isCtx = PAGE_ENDPOINT === a.ep;
-    html += '<a href="' + a.url + '" class="td-item">'
-          + '<i class="fa ' + a.ic + '"></i>'
-          + '<span style="flex:1">' + a.l + '</span>'
-          + (isCtx ? '<span style="font-size:9.5px;background:var(--amber);color:#000;padding:1px 7px;border-radius:10px;font-weight:700">AQUI</span>' : '')
-          + '</a>';
-  });
-  panel.innerHTML = html;
-}
-
-// ── BELL — central de notificações ───────────────────────
+// ── BELL · central de notificações ───────────────────────
 let _bellLoaded = false;
 
 function fillBellPanel(panel) {
@@ -259,14 +380,20 @@ function _loadBellBadge() {
         badge.textContent = n > 9 ? '9+' : n;
         badge.style.display = 'inline-flex';
       }
+      var more = document.getElementById('mobile-actions-btn');
+      if (more) {
+        more.classList.toggle('has-notifications', n > 0);
+        more.setAttribute('aria-label', n > 0 ? 'Mais ações, há notificações' : 'Mais ações');
+      }
     })
     .catch(function(err) { console.error('Erro ao carregar badge de notificações:', err); });
 }
 
-// ── SEARCH — busca global ─────────────────────────────────
+// ── SEARCH · busca global ─────────────────────────────────
 const SEARCH_DICA = '<div class="search-empty"><i class="fa fa-magnifying-glass"></i>Digite pelo menos 2 caracteres para buscar</div>';
 
 function openSearch() {
+  closeTopbarActions();
   document.getElementById('search-overlay').classList.add('open');
   setTimeout(function() { document.getElementById('search-input').focus(); }, 40);
 }
@@ -371,7 +498,7 @@ function _doSearch(q) {
       return response.json();
     })
     .then(function(data) {
-      if (seq !== _searchSeq) return;   // chegou atrasada — descarta
+      if (seq !== _searchSeq) return;   // chegou atrasada · descarta
       const results = data.results || [];
       const alvo = document.getElementById('search-results');
       if (results.length === 0) {
@@ -380,7 +507,7 @@ function _doSearch(q) {
         _searchIdx = -1;
         return;
       }
-      // Se houve correção de digitação, destaca pelo termo CORRIGIDO — senão o
+      // Se houve correção de digitação, destaca pelo termo CORRIGIDO · senão o
       // trecho casado ("acrilica") não bate com o que a pessoa digitou ("acrilca").
       const tokens = _searchTokens(data.correcao ? data.correcao.para : q);
       const groups = {};
@@ -391,7 +518,7 @@ function _doSearch(q) {
       let html = '';
       if (data.correcao) {
         html += '<div class="search-correcao">Nenhum resultado para <strong>"' + esc(data.correcao.de)
-          + '"</strong> — mostrando <strong>"' + esc(data.correcao.para) + '"</strong></div>';
+          + '"</strong> · mostrando <strong>"' + esc(data.correcao.para) + '"</strong></div>';
       }
       Object.entries(groups).forEach(function(entry) {
         const type = entry[0], items = entry[1];
@@ -408,7 +535,7 @@ function _doSearch(q) {
       const total = data.total || results.length;
       if (total > results.length) {
         html += '<div class="search-more">Mostrando ' + results.length + ' de ' + total
-          + ' resultados — refine a busca para ver os demais</div>';
+          + ' resultados · refine a busca para ver os demais</div>';
       }
       alvo.innerHTML = html;
       _searchIdx = -1;
@@ -441,7 +568,7 @@ document.addEventListener('DOMContentLoaded', function() {
         '<div class="search-loading"><i class="fa fa-spinner fa-spin"></i> Buscando...</div>';
       _searchTimer = setTimeout(function() { _doSearch(q); }, 300);
     });
-    // Ctrl+K abre a barra, mas até aqui só dava para clicar no resultado —
+    // Ctrl+K abre a barra, mas até aqui só dava para clicar no resultado.
     // teclado é o ponto do atalho.
     inp.addEventListener('keydown', function(e) {
       if (e.key === 'Escape')          { closeSearch(); return; }
@@ -453,7 +580,7 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 // ── COMBOBOX PESQUISÁVEL (select.js-searchable) ──────────
-// <select> nativo só pula pela 1ª letra — achar "Lixadeira 9" numa lista longa
+// <select> nativo só pula pela 1ª letra · achar "Lixadeira 9" numa lista longa
 // obriga rolar de 1 a 9. Isto vira o select num campo que FILTRA em tempo real
 // por qualquer parte do texto ("lix", "9", "deposito"), sem acento importar.
 // O <select> continua no DOM (escondido) como fonte da verdade: o form envia o
@@ -531,7 +658,7 @@ function enhanceSearchable(root) {
       if (e.key === 'ArrowDown') { e.preventDefault(); if (list.style.display === 'none') render(input.value); idx = Math.min(idx + 1, items.length - 1); marca(items); return; }
       if (e.key === 'ArrowUp')   { e.preventDefault(); idx = Math.max(idx - 1, 0); marca(items); return; }
       if (e.key === 'Enter') {
-        // Lista aberta: Enter ESCOLHE (o item ativo, ou o 1º se nenhum) — nunca
+        // Lista aberta: Enter ESCOLHE (o item ativo, ou o 1º se nenhum) · nunca
         // deixa o Enter borbulhar e submeter o form prematuramente.
         if (list.style.display !== 'none') {
           e.preventDefault();
@@ -541,7 +668,7 @@ function enhanceSearchable(root) {
         return;
       }
     });
-    wrap._ssClose = fecha;   // um listener global (abaixo) fecha os abertos — não 1 por select
+    wrap._ssClose = fecha;   // um listener global (abaixo) fecha os abertos · não 1 por select
     // Se o value mudar por fora (ex.: botão remover zera o select), reflete no campo.
     sel.addEventListener('change', sincroniza);
     sincroniza();
@@ -559,7 +686,7 @@ document.addEventListener('click', function(e) {
 
 // ── FILTRO AO VIVO (lista de módulo) ─────────────────────
 // A barra de busca menor da tela (ex.: Ferramentas) filtra as linhas da tabela
-// conforme se digita — sem recarregar a página. Insensível a acento. Linhas de
+// conforme se digita · sem recarregar a página. Insensível a acento. Linhas de
 // cabeçalho de grupo (data-group-header) somem quando o grupo fica vazio.
 function _liveFilter(input) {
   var tbody = document.querySelector(input.getAttribute('data-live-filter'));
@@ -615,7 +742,7 @@ function _updateThemeIcon() {
   var icon = document.getElementById('theme-icon');
   if (icon) icon.className = isDark ? 'fa fa-sun' : 'fa fa-moon';
   var btn = document.getElementById('theme-toggle-btn');
-  if (btn) btn.title = isDark ? 'Escuro — clique para tema claro' : 'Claro — clique para tema escuro';
+  if (btn) btn.title = isDark ? 'Escuro · clique para tema claro' : 'Claro · clique para tema escuro';
 }
 document.addEventListener('DOMContentLoaded', _updateThemeIcon);
 _updateThemeIcon();
@@ -629,6 +756,9 @@ document.addEventListener('keydown', function(e) {
   if (e.key === 'Escape' && currentOpenPanel) {
     currentOpenPanel.style.display = 'none';
     currentOpenPanel = null;
+  }
+  if (e.key === 'Escape' && document.getElementById('topbar-actions')?.classList.contains('open')) {
+    closeTopbarActions(true);
   }
 });
 
@@ -655,7 +785,7 @@ window.addEventListener('pageshow', function(e) {
   }
 });
 
-// ── HEARTBEAT — presença online (ping /api/ping a cada 60s) ─────
+// ── HEARTBEAT · presença online (ping /api/ping a cada 60s) ─────
 (function() {
   function getCsrfToken() {
     var meta = document.querySelector('meta[name="csrf-token"]');
@@ -674,4 +804,3 @@ window.addEventListener('pageshow', function(e) {
   ping();
   setInterval(ping, 60000);
 })();
-

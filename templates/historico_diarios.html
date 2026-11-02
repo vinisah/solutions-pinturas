@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+{% block title %}Histórico de revisões dos diários{% endblock %}
+{% block topbar_title %}Histórico dos diários{% endblock %}
+{% block content %}
+<div class="ph"><h1>Histórico de revisões dos diários</h1>
+<p>Envios, aprovações, pedidos de correção e duplicações registrados a partir da implantação deste histórico. Alterações anteriores não são reconstruídas.</p></div>
+<div class="d-flex flex-wrap gap-2 mb-3">
+{% if can_route('diarios') %}<a class="btn-ob-outline" href="{{ url_for('diarios') }}">Voltar aos diários</a>{% endif %}
+{% if diario %}{% if can_route('historico_diarios') %}<a class="btn-ob-outline" href="{{ url_for('historico_diarios') }}">Todos os diários</a>{% endif %}{% endif %}
+{% if antes %}{% if can_route('historico_diarios') %}<a class="btn-ob-outline" href="{{ url_for('historico_diarios', diario=diario) }}">Mais recentes</a>{% endif %}{% endif %}
+</div>
+{% set campos = [('obra_nome','Obra'),('setor_nome','Setor'),('equipe_nome','Equipe'),('responsavel','Responsável'),('hora_inicio','Início'),('hora_fim','Fim'),('clima','Clima'),('status_area','Situação da área'),('resumo','Resumo'),('equipamentos','Equipamentos'),('dds_tema','Tema do DDS'),('obs_seguranca','Observações de segurança')] %}
+{% set grupos = [('servicos','Serviços',[('descricao','Descrição'),('local_especifico','Local'),('percentual','Percentual'),('observacoes','Observações')]),('efetivo','Efetivo',[('nome','Nome'),('funcao_dia','Função'),('hora_inicio','Início'),('hora_fim','Fim'),('observacoes','Observações')]),('materiais','Materiais',[('material','Material'),('quantidade','Quantidade'),('unidade','Unidade'),('cor','Cor'),('observacoes','Observações')]),('pendencias','Pendências',[('descricao','Descrição'),('tipo','Tipo'),('responsavel_solucao','Responsável'),('prazo','Prazo'),('status','Situação')]),('fotos','Referências das fotos',[('arquivo','Arquivo'),('categoria','Categoria'),('legenda','Legenda'),('enviado_por','Enviado por')])] %}
+{% for e in eventos %}
+<article class="tcard p-3 mb-3" style="overflow-wrap:anywhere">
+  <h2 class="h5">{{ e.acao }} · {{ e.depois.get('numero') or e.antes.get('numero') or e.diario_id }}</h2>
+  <p>{{ e.criado_em|data_hora_br }} · {{ e.usuario or 'Autor não registrado' }}</p>
+  <p>{{ e.antes.get('status','Não registrado') }} → {{ e.depois.get('status','Não registrado') }}</p>
+  {% if e.observacao %}<p style="white-space:pre-wrap">{{ e.observacao }}</p>{% endif %}
+  {% for titulo, d in [('Antes da ação',e.antes),('Depois da ação',e.depois)] %}
+  <details class="mb-2"><summary>{{ titulo }}</summary>
+    <p class="mt-2">Data do diário: {{ d.get('data')|data_br }} · Situação: {{ d.get('status') }}</p>
+    <dl>{% for campo,rotulo in campos %}{% if d.get(campo) %}<dt>{{ rotulo }}</dt><dd style="white-space:pre-wrap">{{ d[campo] }}</dd>{% endif %}{% endfor %}</dl>
+    <dl>{% for campo,rotulo in [('dds','DDS realizado'),('epis','EPIs conferidos'),('area_isolada','Área isolada'),('trabalho_altura','Trabalho em altura'),('plataforma','Plataforma'),('andaime','Andaime'),('escada','Escada'),('houve_incidente','Houve incidente'),('sem_pendencias','Declarado sem pendências')] %}
+    <dt>{{ rotulo }}</dt><dd>{{ 'Não informado' if d.get(campo) is none else ('Sim' if d.get(campo) else 'Não') }}</dd>{% endfor %}</dl>
+    {% for grupo,rotulo,colunas in grupos %}
+    <h3 class="h6">{{ rotulo }}</h3>
+    {% if grupo == 'fotos' %}<p>Imagens preservadas podem ser abertas pelo link. Arquivos removidos antes desta proteção não são recriados.</p>{% endif %}
+    {% for linha in d.get(grupo,[]) %}<dl class="border-bottom pb-2">
+      {% for campo,label in colunas %}{% if linha.get(campo) is not none and linha.get(campo) != '' %}
+      <dt>{{ label }}</dt><dd style="white-space:pre-wrap">{% if campo == 'percentual' %}{{ linha[campo]|numero_br }}%{% elif campo == 'prazo' %}{{ linha[campo]|data_br }}{% elif campo == 'arquivo' %}{% if can_route('diario_foto') %}<a href="{{ url_for('diario_foto',nome=linha[campo]) }}">Abrir foto: {{ linha[campo] }}</a>{% endif %}{% else %}{{ linha[campo] }}{% endif %}</dd>
+      {% endif %}{% endfor %}</dl>{% else %}<p>Nenhum item registrado.</p>{% endfor %}
+    {% endfor %}
+  </details>
+  {% endfor %}
+</article>
+{% else %}<p>Nenhum evento registrado para esta consulta.</p>{% endfor %}
+{% if tem_mais %}{% if can_route('historico_diarios') %}<a class="btn-ob-outline" href="{{ url_for('historico_diarios', diario=diario, antes=eventos[-1].id) }}">Eventos anteriores</a>{% endif %}{% endif %}
+{% endblock %}

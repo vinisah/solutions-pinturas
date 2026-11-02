@@ -3,6 +3,7 @@
 Estratégia: cliente admin (todas permissões), GET cada rota, valida
 status 200/302/404 e que app não levantou exception.
 """
+from tests.forms import post_form
 import pytest
 
 # Rotas GET que devem retornar 200 com admin logado
@@ -82,7 +83,7 @@ class TestRotasComId:
         return row["id"]
 
     def _seed_estoque(self, client, csrf_token, produto="ItemTest"):
-        client.post("/estoque/novo", data={
+        post_form(client, "/estoque/novo", data={
             "csrf_token": csrf_token, "produto": produto, "categoria": "Tinta",
             "unidade": "L", "quantidade": "10", "estoque_min": "2",
             "preco_unit": "30", "fornecedor": "X", "observacoes": "",
@@ -94,7 +95,7 @@ class TestRotasComId:
         return row["id"] if row else None
 
     def _seed_obra(self, client, csrf_token, nome="ObraGetTest"):
-        client.post("/obras/nova", data={
+        post_form(client, "/obras/nova", data={
             "csrf_token": csrf_token, "nome": nome, "cliente": "C", "endereco": "E",
             "status": "Em Andamento", "data_inicio": "2026-01-01", "data_fim": "",
             "valor": "1000", "equipe": "", "observacoes": "",
@@ -106,7 +107,7 @@ class TestRotasComId:
         return row["id"] if row else None
 
     def _seed_funcionario(self, client, csrf_token, nome="FuncGetTest"):
-        client.post("/funcionarios/novo", data={
+        post_form(client, "/funcionarios/novo", data={
             "csrf_token": csrf_token, "nome": nome, "funcao": "Pintor",
             "telefone": "1234", "email": "", "status": "Ativo",
             "data_admissao": "", "observacoes": "",
